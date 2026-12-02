@@ -15,8 +15,8 @@
  */
 
 export type RoleKey =
-  | 'be' | 'fe' | 'ux' | 'qa' | 'pm' | 'ops'
-  | 'cs1' | 'cs2' | 'sl' | 'da' | 'qt';
+  | 'be' | 'ai' | 'ux' | 'qa' | 'pm'
+  | 'sales' | 'mkt' | 'csm' | 'gtm1' | 'gtm2';
 
 export type SourceIndex = 0 | 1 | 2; // local | outsourced | embedded
 
@@ -33,7 +33,7 @@ export interface Candidate {
  * Which mark sits on a level card. A key, not a component, so this file
  * stays plain data — the mapping to an icon lives with the UI that draws it.
  */
-export type MissionIcon = 'rocket' | 'support' | 'expand';
+export type MissionIcon = 'rocket' | 'growth';
 
 export interface Mission {
   name: string;
@@ -89,33 +89,78 @@ const mk = (
 ): Candidate => ({ name, monthly, deploy, skill, integ, flex });
 
 export const ROLES: Record<RoleKey, string> = {
-  be: 'Backend Engineer', fe: 'Frontend Engineer', ux: 'UI/UX Designer',
-  qa: 'QA Engineer', pm: 'Project Manager', ops: 'Operations Specialist',
-  cs1: 'Support Specialist', cs2: 'Support Specialist',
-  sl: 'Support Team Lead', da: 'Data Analyst', qt: 'QA & Training Lead',
+  be: 'Backend & DevOps Engineer', ai: 'AI/ML Engineer', ux: 'UI/UX Designer',
+  qa: 'QA Engineer', pm: 'Project Manager',
+  sales: 'Sales Lead', mkt: 'Marketing Specialist', csm: 'Customer Success Specialist',
+  gtm1: 'Senior GTM & Automation Engineer', gtm2: 'GTM & Automation Engineer',
 };
 
-export const LEAD_ROLES: RoleKey[] = ['pm', 'sl'];
+export const LEAD_ROLES: RoleKey[] = ['pm', 'sales'];
 
-/** Per role: [local hire, outsourced package, embedded talent]. */
+/**
+ * Per role: [local hire, outsourced package, embedded talent].
+ *
+ * MONTHLY PRICES were re-based on 2026-12-02, on instruction; they are no
+ * longer the mockup's. The skill/integration/flexibility stats and the local
+ * and outsourced deploy days are still the mockup's. Embedded deploy days
+ * were doubled the same day (4-7 became 8-14) so that Zare promises "up to
+ * 2 weeks", in line with the 1-2 weeks in the Services and Pricing schedule.
+ *
+ * - Embedded (Zare): the Level III monthly rate (160 hrs) from "Zare
+ *   Innovations Services and Pricing", November 2026. Roles with no line in
+ *   that schedule use the nearest line (see the 2026-12-02 notes below).
+ *   Zare's fee is all-in, so the two options below are full cost as well.
+ * - Local hire: the full monthly cost of a US employee. BLS median annual
+ *   salary for the nearest occupation (Occupational Outlook Handbook, May
+ *   2025; project management specialists May 2024), divided by 12, then by
+ *   0.685, the wage share of total compensation for full-time private
+ *   industry workers (BLS Employer Costs for Employee Compensation, June
+ *   2026), rounded to $100. Occupations used: software developers (be,
+ *   gtm1), computer and information research scientists (ai), web and
+ *   digital interface designers (ux), software QA analysts and testers (qa),
+ *   project management specialists (pm), sales representatives of services
+ *   (sales), market research analysts and marketing specialists (mkt),
+ *   customer service representatives (csm) and computer systems analysts
+ *   (gtm2).
+ * - Outsourced: an ESTIMATE, not a sourced figure. The midpoint of published
+ *   2026 agency hourly rates, averaged across India, the Philippines, Ukraine
+ *   and Europe, at 160 hours: engineers ~$53, project manager ~$44, designer
+ *   ~$37, QA ~$31, support agent ~$15. No published rate was found for the
+ *   AI/ML engineer, set at ~$65 (the engineer rate plus a specialist
+ *   premium), or for the GTM mission's roles, scaled from the nearest role.
+ *
+ * ROLES were revised on 2026-12-02, on instruction: the SaaS mission drops
+ * the Frontend Engineer for an AI/ML Engineer (Zare Level III, $5,600), and
+ * the Backend Engineer becomes Backend & DevOps (both $4,000 at Level III).
+ * The support mission became "Scale Your GTM & Sales Team", staffed like the
+ * largest Growth Pod (two sales and marketing people, a customer success
+ * person, a senior and a second GTM/automation engineer). Zare prices for
+ * it: Sales Lead at SDR III ($2,240), Marketing Specialist III ($2,560),
+ * Customer Success at Executive / Virtual Assistant III ($2,240), and the
+ * two engineers at Full Stack III ($4,000) and II ($2,240), the nearest
+ * lines in the schedule. Agency prices for these five are estimates too.
+ * The third mission, "Expand Operations Fast", was removed the same day,
+ * with the three roles only it used; the game now has two missions.
+ *
+ * The one rule to keep if these change: for every role, embedded is the
+ * cheapest option (scale-challenge/engine.test.ts checks it).
+ */
 export const TALENT: Record<RoleKey, [Candidate, Candidate, Candidate]> = {
-  be: [mk('Daniel Kim', 14000, 45, 92, 98, 45), mk('MVP Development Team', 18000, 14, 91, 72, 75), mk('Arjun Mehta', 5000, 7, 90, 94, 95)],
-  fe: [mk('Sarah Lowell', 12500, 42, 90, 97, 45), mk('Frontend Build Package', 16500, 13, 90, 71, 75), mk('Lena Petrova', 4800, 6, 89, 93, 95)],
-  ux: [mk('Marcus Webb', 11000, 40, 89, 96, 46), mk('UI/UX Design Sprint', 14000, 10, 92, 70, 78), mk('Camila Reyes', 4500, 7, 88, 92, 94)],
-  qa: [mk('Priya Nair', 9500, 38, 88, 96, 46), mk('QA & Testing Package', 12500, 12, 89, 71, 77), mk('Tomás Silva', 3800, 5, 87, 93, 95)],
-  pm: [mk('James Okafor', 12500, 44, 93, 98, 44), mk('Delivery Management Retainer', 15500, 14, 88, 68, 74), mk('Nadia Hassan', 5200, 7, 90, 92, 94)],
-  ops: [mk('Emily Chen', 9000, 40, 89, 96, 45), mk('Operations Setup Project', 12000, 12, 88, 70, 76), mk('Kwame Boateng', 3800, 6, 88, 93, 95)],
-  sl: [mk('Rachel Torres', 8000, 38, 91, 97, 45), mk('Support Operation Package', 10500, 10, 87, 69, 76), mk('Ana Oliveira', 3300, 5, 89, 93, 95)],
-  cs1: [mk('Kevin Walsh', 6000, 35, 86, 95, 47), mk('Customer Support Operation', 8000, 9, 85, 70, 78), mk('Rhea Santos', 2400, 4, 86, 92, 95)],
-  cs2: [mk('Dana Brooks', 6000, 35, 86, 95, 47), mk('Customer Support Operation', 8000, 9, 84, 70, 78), mk('Yusuf Adeyemi', 2400, 4, 86, 92, 95)],
-  da: [mk('Alex Fontaine', 11000, 42, 90, 96, 45), mk('Data Migration Project', 14000, 13, 89, 71, 76), mk('Ivan Marinov', 4600, 7, 89, 92, 94)],
-  qt: [mk('Monica Reed', 7500, 38, 88, 96, 46), mk('Training Program Package', 10000, 11, 86, 69, 76), mk('Grace Njeri', 3000, 5, 87, 92, 95)],
+  be: [mk('Daniel Kim', 16500, 45, 92, 98, 45), mk('MVP Development Team', 8500, 14, 91, 72, 75), mk('Arjun Mehta', 4000, 14, 90, 94, 95)],
+  ai: [mk('Sarah Lowell', 17100, 45, 91, 97, 45), mk('AI Build Team', 10400, 14, 91, 71, 75), mk('Lena Petrova', 5600, 14, 90, 93, 95)],
+  ux: [mk('Marcus Webb', 12700, 40, 89, 96, 46), mk('UI/UX Design Sprint', 5900, 10, 92, 70, 78), mk('Camila Reyes', 2880, 14, 88, 92, 94)],
+  qa: [mk('Priya Nair', 12700, 38, 88, 96, 46), mk('QA & Testing Package', 4900, 12, 89, 71, 77), mk('Tomás Silva', 2560, 10, 87, 93, 95)],
+  pm: [mk('James Okafor', 12300, 44, 93, 98, 44), mk('Delivery Management Retainer', 7000, 14, 88, 68, 74), mk('Nadia Hassan', 3200, 14, 90, 92, 94)],
+  sales: [mk('Rachel Torres', 8300, 38, 91, 97, 45), mk('Outbound Sales Package', 3200, 10, 87, 69, 76), mk('Ana Oliveira', 2240, 10, 89, 93, 95)],
+  mkt: [mk('Dana Brooks', 9600, 38, 88, 96, 46), mk('Marketing Retainer', 3500, 11, 87, 69, 76), mk('Grace Njeri', 2560, 10, 87, 92, 95)],
+  csm: [mk('Monica Reed', 5400, 35, 86, 95, 47), mk('Customer Success Operation', 2400, 9, 85, 70, 78), mk('Yusuf Adeyemi', 2240, 8, 86, 92, 95)],
+  gtm1: [mk('Victor Almeida', 16500, 45, 92, 98, 45), mk('RevOps Automation Team', 8500, 14, 91, 72, 75), mk('Selam Tesfaye', 4000, 14, 90, 94, 95)],
+  gtm2: [mk('Nina Kowalski', 12900, 42, 89, 96, 45), mk('CRM Integration Package', 6400, 13, 89, 71, 76), mk('Biruk Haile', 2240, 12, 88, 93, 95)],
 };
 
 export const MISSIONS: Mission[] = [
-  { name: 'Launch a SaaS Product', glyph: '01', icon: 'rocket', iconBg: 'linear-gradient(135deg,#40c1c7,#1a737a)', desc: 'Ship a product MVP before the runway clock runs out.', budget: 100000, days: 90, goal: 'Ship MVP in 90 days', roles: ['pm', 'be', 'fe', 'ux', 'qa'], stars: 2 },
-  { name: 'Scale Customer Support', glyph: '02', icon: 'support', iconBg: 'linear-gradient(135deg,#4facfe,#1e6fd9)', desc: 'Ticket volume tripled overnight. Build a support org that keeps CSAT above 90%.', budget: 60000, days: 60, goal: 'CSAT ≥ 90% at 3× volume', roles: ['sl', 'cs1', 'cs2', 'qt', 'ops'], stars: 3 },
-  { name: 'Expand Operations Fast', glyph: '03', icon: 'expand', iconBg: 'linear-gradient(135deg,#10cfd1,#0e8f91)', desc: 'New market, new region. Stand up an operations backbone in one quarter.', budget: 80000, days: 75, goal: 'Ops live in new region', roles: ['pm', 'ops', 'da', 'be', 'cs1'], stars: 3 },
+  { name: 'Launch a SaaS Product', glyph: '01', icon: 'rocket', iconBg: 'linear-gradient(135deg,#40c1c7,#1a737a)', desc: 'Ship a product MVP before the runway clock runs out.', budget: 100000, days: 90, goal: 'Ship MVP in 90 days', roles: ['pm', 'be', 'ai', 'ux', 'qa'], stars: 2 },
+  { name: 'Scale Your GTM & Sales Team', glyph: '02', icon: 'growth', iconBg: 'linear-gradient(135deg,#4facfe,#1e6fd9)', desc: 'Demand is outrunning the team. Add sales, marketing and automation capacity before the quarter closes.', budget: 60000, days: 60, goal: 'GTM team fully staffed', roles: ['sales', 'mkt', 'csm', 'gtm1', 'gtm2'], stars: 3 },
 ];
 
 /**
@@ -179,7 +224,7 @@ export const START_BODY =
 export const START_TRADEOFFS: [string, string, string] = [
   'Costs most, takes ~45 days, fully yours.',
   'Starts fast, agency runs it, margin costs you.',
-  'Vetted people inside your team in ~7 days.',
+  'Vetted people inside your team in up to 2 weeks.',
 ];
 
 export const START_WALKAWAY_TITLE = 'What you walk away with';
@@ -195,7 +240,7 @@ export const START_CTA = '▶  PLAY — pick your mission';
 
 export const START_CHIPS: string[] = [
   '⏱ 2 minutes',
-  '3 missions',
+  '2 missions',
   '15 talent cards',
   'no sign-up to play',
 ];
@@ -216,3 +261,100 @@ export const RANKS: { min: number; name: string }[] = [
   { min: 400, name: 'OPERATOR' },
   { min: 0, name: 'ROOKIE' },
 ];
+
+/* ------------------------------------------------------------ results CTA
+   The one line above "Book a call" on the results screen, chosen by how the
+   game ended. EDIT THE COPY HERE; the choosing lives in
+   lib/scale-challenge/result-cta.ts.
+
+   Each line is two parts, shown as one sentence run:
+     lead  what happened in this game
+     ask   the question that leads into "Book a call"
+
+   Key = "<mix>:<budget>".
+     mix     embedded | local | outsourced  that option filled 3+ of the 5 roles
+             balanced                       no option did
+     budget  within                         total spend at or under the budget
+             over                           above it
+
+   Placeholders, filled from the figures the results screen already shows:
+     {savings}       Potential savings (fully local cost minus your cost)
+     {yourCost}      Your model
+     {embeddedCost}  the same mission with all five roles embedded
+     {days}          Time to full capacity
+
+   RESULT_CTA_FALLBACK is shown instead whenever a placeholder has no value,
+   and for the two savings lines when there is no saving to quote.
+   ------------------------------------------------------------------------ */
+
+export type ResultMix = 'embedded' | 'local' | 'outsourced' | 'balanced';
+export type ResultBudget = 'within' | 'over';
+export type ResultCtaKey = `${ResultMix}:${ResultBudget}`;
+
+export const RESULT_CTA_COPY: Record<ResultCtaKey, { lead: string; ask: string }> = {
+  'embedded:within': {
+    lead: "You'd save {savings} against hiring locally.",
+    ask: 'Want this plan for your real team?',
+  },
+  // "One or two" on purpose: a mostly embedded team has at most two other
+  // seats, and swapping them always brings the mission in on budget.
+  'embedded:over': {
+    lead: 'Right people, but one or two seats cost too much. A swap or two brings this in on budget.',
+    ask: 'Want us to map it for your team?',
+  },
+  'local:within': {
+    lead: 'A strong team, but it took {days} days to get working.',
+    ask: 'Want to see the version that starts in about two weeks?',
+  },
+  'local:over': {
+    lead: 'The same team with embedded talent would cost {embeddedCost}.',
+    ask: 'Want to see how?',
+  },
+  'outsourced:within': {
+    lead: 'Fast start, but an agency runs your work.',
+    ask: 'Want the same speed with people inside your team?',
+  },
+  'outsourced:over': {
+    lead: 'This mix comes to {yourCost}. Embedded, the same team would cost {embeddedCost}.',
+    ask: 'Want to see how?',
+  },
+  'balanced:within': {
+    lead: "You'd save {savings}.",
+    ask: 'Want to know which of your real roles to hire, outsource or embed?',
+  },
+  'balanced:over': {
+    lead: 'Right idea, wrong mix. The same team embedded would cost {embeddedCost}.',
+    ask: 'Want us to map yours?',
+  },
+};
+
+/**
+ * A mission can swap the ask for its own, keeping the outcome's lead. Keyed by
+ * mission name (MISSIONS[n].name). The SaaS mission is "ship an MVP", so its
+ * ask sells both halves of the firm: building the product, and the team.
+ */
+export const RESULT_CTA_MISSION_ASK: Record<string, string> = {
+  'Launch a SaaS Product':
+    'Shipping an MVP for real? Zare builds it with you, or staffs the team that does.',
+};
+
+export const RESULT_CTA_FALLBACK = 'Want to see the mix that fits your real team?';
+
+/* ------------------------------------------------------------ the steps
+   Copy for the step-by-step flow (2026-12): short names for the three
+   options as they appear on the role cards, and the flow's own labels.
+   ------------------------------------------------------------------------ */
+
+/** Indexes match SOURCES. Short enough for a switch on a phone. */
+export const SOURCE_SHORT: [string, string, string] = ['In-house hire', 'Agency', 'Zare embedded'];
+
+export const BUILDER_COPY = {
+  missionLabel: 'Pick a mission',
+  start: 'Start the mission',
+  roleHint: 'Pick one of the three. You can come back and change it.',
+  eventLabel: 'Something just happened',
+  eventHint: 'Pick your response.',
+  back: 'Back',
+  changeTeam: 'Change my team',
+  playAgain: 'Play again',
+} as const;
