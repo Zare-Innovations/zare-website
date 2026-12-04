@@ -4,11 +4,11 @@ import { headers } from 'next/headers';
 import { Resend } from 'resend';
 import { z } from 'zod';
 
+import { HONEYPOT, isBotSubmit } from '@/lib/honeypot';
 import { createRateLimiter } from '@/lib/rate-limit';
 import { CONTACT_FROM, RESEND_KEY } from '@/lib/resend-config';
 import { careersEmail, email as contactEmail, siteName } from '@/constants';
 
-/** Same constraint, same reason as the contact action — see the note there. */
 const DELIVER_TO = careersEmail;
 
 export interface BlueprintState {
@@ -18,14 +18,11 @@ export interface BlueprintState {
   values?: Record<string, string>;
 }
 
-/** Three visible fields — half the contact form's ceiling. The summary is
- *  game-generated and hidden; the honeypot is never seen by a human. */
 const blueprintSchema = z.object({
   name: z.string().trim().min(2, 'Please enter your name').max(80),
   email: z.string().trim().email('Please enter a valid email address').max(200),
   company: z.string().trim().max(120).optional().or(z.literal('')),
   summary: z.string().trim().min(10).max(4000),
-  website: z.string().max(0),
 });
 
 const rateLimited = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 5 });
@@ -36,12 +33,8 @@ export async function submitBlueprint(
 ): Promise<BlueprintState> {
   const raw = Object.fromEntries(formData) as Record<string, string>;
   const values = { ...raw };
-  delete values.website;
+  delete values[HONEYPOT];
 
-  // Same check, and the same reasoning, as the contact action: compare the
-  // Origin against the REQUEST's own host rather than the canonical siteUrl.
-  // One build serves zareinnovations.com, preview domains and localhost, and
-  // a hardcoded host rejected every legitimate submit off-domain.
   const h = await headers();
   const origin = h.get('origin');
   const host = h.get('x-forwarded-host') ?? h.get('host');
@@ -60,7 +53,7 @@ export async function submitBlueprint(
     return { status: 'error', message: `Too many submissions. Please email ${contactEmail} directly.`, values };
   }
 
-  if (typeof raw.website === 'string' && raw.website.length > 0) {
+  if (isBotSubmit(raw)) {
     return { status: 'success' };
   }
 
@@ -74,8 +67,6 @@ export async function submitBlueprint(
     return { status: 'error', message: 'Please check the highlighted fields.', errors, values };
   }
 
-  // See lib/resend-config: the key always resolves, so this only trips if a
-  // deploy blanks the env var deliberately.
   if (!RESEND_KEY) {
     console.error('No Resend key available. Blueprint lead dropped.');
     return {
@@ -88,23 +79,6 @@ export async function submitBlueprint(
   const d = parsed.data;
   try {
     const resend = new Resend(RESEND_KEY);
-
-    // TWO EMAILS, and the order of importance is deliberate.
-    //
-    // 1. The blueprint, to the person who asked for it. This is the point of
-    //    the button — they played the game, they get their numbers.
-    // 2. The lead, to careers@, so a strategist can follow up.
-    //
-    // (1) CANNOT DELIVER until zareinnovations.com is verified in Resend.
-    // An unverified account may only send to its own registered address, so
-    // any visitor address comes back 403 validation_error — see the note in
-    // lib/resend-config. (2) is that registered address, so it works today.
-    //
-    // The visitor's outcome therefore hangs on (2), not (1): the success
-    // copy promises a strategist will follow up within one business day,
-    // and that promise is kept the moment careers@ has the lead. When the
-    // domain is verified, (1) starts landing and the blueprint arrives
-    // automatically as well — no further change needed here.
     const [blueprintToVisitor, leadToTeam] = await Promise.all([
       resend.emails.send({
         from: CONTACT_FROM,
@@ -135,18 +109,10 @@ export async function submitBlueprint(
       }),
     ]);
 
-    // Logged rather than surfaced: until the domain is verified this fails
-    // every time, and it is not the visitor's problem — they are still
-    // getting a follow-up.
     if (blueprintToVisitor.error) {
-      console.error(
-        'Blueprint could not be sent to the visitor (verify zareinnovations.com in Resend):',
-        blueprintToVisitor.error,
-      );
+      console.error('Blueprint send error:', blueprintToVisitor.error);
     }
 
-    // This one IS the visitor's problem: if the lead never reached the team,
-    // nobody is following up and the success copy would be a lie.
     if (leadToTeam.error) {
       console.error('Blueprint lead send error:', leadToTeam.error);
       return { status: 'error', message: `We could not send that. Please email ${contactEmail} directly.`, values };

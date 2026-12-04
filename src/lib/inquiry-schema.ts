@@ -15,8 +15,6 @@ const shared = {
   name: z.string().trim().min(2, 'Please enter your name').max(80),
   company: z.string().trim().min(1, 'Please enter your company').max(120),
   email: z.string().trim().email('Please enter a valid email address').max(200),
-  /** Bots fill every field they find. Humans never see this one. */
-  website: z.string().max(0),
 };
 
 export const projectInquirySchema = z.object({
