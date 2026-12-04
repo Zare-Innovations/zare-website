@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef } from 'react';
 import { IconCheck, IconX } from '@tabler/icons-react';
 
 import { MonoLabel } from '@/components/typography/mono-label';
+import { HONEYPOT_INPUT_PROPS } from '@/lib/honeypot';
 import { cn } from '@/lib/utils';
 import { submitBlueprint, type BlueprintState } from '../actions';
 import { BAD, BTN_PRIMARY } from './shared';
@@ -131,8 +132,8 @@ export function BlueprintModal({
               {/* Honeypot. Off-screen rather than display:none, because some
                   bots skip hidden inputs; never tabbable, never announced. */}
               <div aria-hidden="true" className="absolute left-[-9999px] top-0 h-0 w-0 overflow-hidden">
-                <label htmlFor="sc-website">Website</label>
-                <input id="sc-website" name="website" type="text" tabIndex={-1} autoComplete="off" />
+                <label htmlFor="sc-hp-extra">Leave this field empty</label>
+                <input id="sc-hp-extra" {...HONEYPOT_INPUT_PROPS} />
               </div>
 
               <Field name="name" label="Your name" required defaultValue={v.name} error={e.name} />
