@@ -26,14 +26,14 @@ const INITIAL: BlueprintState = { status: 'idle' };
 export function BlueprintModal({
   open,
   onClose,
-  summary,
+  play,
   calendlyHref,
   trigger,
 }: {
   open: boolean;
   onClose: () => void;
-  /** The game-generated plan, sent with the form. */
-  summary: string;
+  /** The player's choices; the server rebuilds the result from them. */
+  play: string;
   calendlyHref: string;
   trigger: React.RefObject<HTMLElement | null>;
 }) {
@@ -127,7 +127,7 @@ export function BlueprintModal({
             </p>
 
             <form action={formAction} noValidate className="mt-6 flex flex-col gap-5">
-              <input type="hidden" name="summary" value={summary} />
+              <input type="hidden" name="play" value={play} />
 
               {/* Honeypot. Off-screen rather than display:none, because some
                   bots skip hidden inputs; never tabbable, never announced. */}

@@ -7,7 +7,14 @@ import { z } from 'zod';
 import { HONEYPOT, isBotSubmit } from '@/lib/honeypot';
 import { createRateLimiter } from '@/lib/rate-limit';
 import { CONTACT_FROM, RESEND_KEY } from '@/lib/resend-config';
-import { careersEmail, email as contactEmail, siteName } from '@/constants';
+import {
+  blueprintEmailHtml,
+  blueprintEmailText,
+  blueprintSummary,
+  buildBlueprint,
+  parsePlay,
+} from '@/lib/scale-challenge/blueprint-email';
+import { careersEmail, email as contactEmail } from '@/constants';
 
 const DELIVER_TO = careersEmail;
 
@@ -22,7 +29,7 @@ const blueprintSchema = z.object({
   name: z.string().trim().min(2, 'Please enter your name').max(80),
   email: z.string().trim().email('Please enter a valid email address').max(200),
   company: z.string().trim().max(120).optional().or(z.literal('')),
-  summary: z.string().trim().min(10).max(4000),
+  play: z.string().min(2).max(2000),
 });
 
 const rateLimited = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 5 });
@@ -77,6 +84,12 @@ export async function submitBlueprint(
   }
 
   const d = parsed.data;
+  const play = parsePlay(d.play);
+  if (!play) {
+    return { status: 'error', message: `We could not read your result. Please play again or email ${contactEmail}.`, values };
+  }
+  const blueprint = buildBlueprint(play);
+
   try {
     const resend = new Resend(RESEND_KEY);
     const [blueprintToVisitor, leadToTeam] = await Promise.all([
@@ -85,27 +98,15 @@ export async function submitBlueprint(
         to: [d.email],
         replyTo: DELIVER_TO,
         subject: 'Your Scale Challenge team blueprint',
-        text: [
-          `Hi ${d.name},`,
-          '',
-          'Here is the team blueprint from the mission you just played.',
-          '',
-          d.summary,
-          '',
-          'These figures are illustrative — a strategist will follow up with',
-          'the real numbers for your roles and market within one business day.',
-          '',
-          'Reply to this email if you would like to talk sooner.',
-          '',
-          siteName,
-        ].join('\n'),
+        html: blueprintEmailHtml(d.name, blueprint),
+        text: blueprintEmailText(d.name, blueprint),
       }),
       resend.emails.send({
         from: CONTACT_FROM,
         to: [DELIVER_TO],
         replyTo: d.email,
         subject: `Scale Challenge blueprint — ${d.company || d.name}`,
-        text: `name: ${d.name}\nemail: ${d.email}\ncompany: ${d.company || '—'}\n\n${d.summary}`,
+        text: `name: ${d.name}\nemail: ${d.email}\ncompany: ${d.company || '—'}\n\n${blueprintSummary(blueprint)}`,
       }),
     ]);
 
