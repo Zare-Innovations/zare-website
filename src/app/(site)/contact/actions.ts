@@ -4,36 +4,17 @@ import { headers } from 'next/headers';
 import { Resend } from 'resend';
 
 import { inquirySchema, LABELS } from '@/lib/inquiry-schema';
+import { HONEYPOT, isBotSubmit } from '@/lib/honeypot';
 import { createRateLimiter } from '@/lib/rate-limit';
 import { CONTACT_FROM, RESEND_KEY } from '@/lib/resend-config';
 import { careersEmail, email as contactEmail } from '@/constants';
 
-/**
- * Where the inquiry is DELIVERED — not the address shown to visitors.
- *
- * Resend refuses any other recipient while zareinnovations.com is unverified:
- *
- *   403 validation_error — "You can only send testing emails to your own
- *   email address (careers@zareinnovations.com). To send emails to other
- *   recipients, please verify a domain at resend.com/domains, and change the
- *   `from` address to an email using this domain."
- *
- * careers@ is the address the Resend account is registered under, so it is
- * the only one that delivers. The old site learned this the same way and
- * switched on 2025-03-07 (zare-website cf7f221, four days after Resend was
- * introduced sending to info@); it has delivered to careers@ ever since.
- *
- * Verify the domain and this goes back to `contactEmail` — that is the
- * address enquiries belong in, and the only reason it is not used here.
- */
 const DELIVER_TO = careersEmail;
 
 export interface InquiryState {
   status: 'idle' | 'success' | 'error';
   message?: string;
-  /** Field name -> first error. Drives inline messages. */
   errors?: Record<string, string>;
-  /** Echoed back so a failed submit never wipes what was typed. */
   values?: Record<string, string>;
 }
 
@@ -44,7 +25,6 @@ function renderBody(data: Record<string, unknown>): string {
     typeof v === 'string' && LABELS[v] ? LABELS[v] : String(v);
 
   return Object.entries(data)
-    .filter(([k]) => k !== 'website')
     .map(([k, v]) => `${k}: ${label(v)}`)
     .join('\n');
 }
@@ -54,17 +34,9 @@ export async function submitInquiry(
   formData: FormData,
 ): Promise<InquiryState> {
   const raw = Object.fromEntries(formData) as Record<string, string>;
-
-  // Echo everything except the honeypot, so a rejected submit is not punished
-  // by an emptied form.
   const values = { ...raw };
-  delete values.website;
+  delete values[HONEYPOT];
 
-  // Next validates Origin against Host for Server Actions already. This is a
-  // second, explicit check so the intent is visible in the code. It compares
-  // against the REQUEST's own host, not the canonical siteUrl — the same
-  // build serves zareinnovations.com, Vercel preview domains, and localhost,
-  // and a hardcoded host rejected every legitimate submit off-domain.
   const h = await headers();
   const origin = h.get('origin');
   const host = h.get('x-forwarded-host') ?? h.get('host');
@@ -91,8 +63,7 @@ export async function submitInquiry(
     };
   }
 
-  // Honeypot. Report success so the bot does not retry, and send nothing.
-  if (typeof raw.website === 'string' && raw.website.length > 0) {
+  if (isBotSubmit(raw)) {
     return { status: 'success' };
   }
 
@@ -111,9 +82,6 @@ export async function submitInquiry(
     };
   }
 
-  // No unset-key branch any more: RESEND_KEY always resolves, because the
-  // literal in lib/resend-config is the fallback. The guard stays only for
-  // the case where a deploy sets the env var to something blank on purpose.
   if (!RESEND_KEY) {
     console.error('No Resend key available. Inquiry dropped.');
     return {
@@ -130,8 +98,6 @@ export async function submitInquiry(
   try {
     const resend = new Resend(RESEND_KEY);
     const { error } = await resend.emails.send({
-      // Fixed sender. The display name was previously interpolated from user
-      // input, which let a submitter forge the apparent sender.
       from: CONTACT_FROM,
       to: [DELIVER_TO],
       replyTo: data.email,

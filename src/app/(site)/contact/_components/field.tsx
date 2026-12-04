@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
+import { HONEYPOT_INPUT_PROPS } from '@/lib/honeypot';
 import { MonoLabel } from '@/components/typography/mono-label';
 
 const control =
@@ -129,8 +130,8 @@ export function SelectField({
 export function Honeypot() {
   return (
     <div aria-hidden="true" className="absolute left-[-9999px] top-0 h-0 w-0 overflow-hidden">
-      <label htmlFor="website">Website</label>
-      <input id="website" name="website" type="text" tabIndex={-1} autoComplete="off" />
+      <label htmlFor="hp-extra">Leave this field empty</label>
+      <input id="hp-extra" {...HONEYPOT_INPUT_PROPS} />
     </div>
   );
 }
