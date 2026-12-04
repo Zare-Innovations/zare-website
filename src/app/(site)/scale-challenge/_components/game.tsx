@@ -14,7 +14,7 @@ import {
   START_BODY, START_PILL, START_TITLE, START_TRADEOFFS,
   type RoleKey, type SourceIndex,
 } from '@/content/scale-challenge';
-import { archetype, calc, fmtPrice, fmtUsd, score, type Calc } from '@/lib/scale-challenge/engine';
+import { calc, fmtPrice, fmtUsd, score, type Calc } from '@/lib/scale-challenge/engine';
 import { applyEvents, NO_EVENTS, type EventChoices } from '@/lib/scale-challenge/events';
 import { cn } from '@/lib/utils';
 import { BlueprintModal } from './blueprint-modal';
@@ -138,16 +138,7 @@ export function ScaleChallengeGame() {
 
   const isResult = step.kind === 'result';
   const sc = isResult ? score(c, mods) : 0;
-  const summary = isResult
-    ? [
-        `Mission: ${m.name} · Score ${sc}/1000 · ${archetype(c)[0]}`,
-        `Mix: ${c.nLocal} local / ${c.nOut} outsourced / ${c.nEmb} embedded`,
-        `Roles:\n${m.roles
-          .map((k, i) => `${ROLES[k]} → ${c.picked[i] ? SOURCES[c.picked[i]!.si].label : 'unfilled'}`)
-          .join('\n')}`,
-        `Team cost: ${fmtUsd(c.spent)} vs fully local ${fmtUsd(c.localAll)} (saved ${fmtUsd(Math.max(0, c.localAll - c.spent))})`,
-      ].join('\n')
-    : '';
+  const play = isResult ? JSON.stringify({ mi: state.mi, team: state.team, events: state.events }) : '';
 
   return (
     <>
@@ -208,7 +199,7 @@ export function ScaleChallengeGame() {
       <BlueprintModal
         open={leadOpen}
         onClose={closeBlueprint}
-        summary={summary}
+        play={play}
         calendlyHref={calendlyHref}
         trigger={trigger}
       />
