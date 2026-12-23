@@ -16,6 +16,7 @@ import {
 } from '@/content/navigation';
 import { Container } from './container';
 import { ZareLogo } from './logo';
+import { SantaHat } from './santa-hat';
 
 /** How long an open panel survives the pointer leaving it. Long enough to
  *  cross the gap between trigger and panel diagonally, short enough that the
@@ -257,8 +258,9 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
         <Container className="flex items-center gap-6">
           {/* Sized against the bar's fixed height (64/72px): the lockup
               takes the headroom without moving it. */}
-          <Link href="/" className="text-on-dark-strong no-underline">
+          <Link href="/" className="relative text-on-dark-strong no-underline">
             <ZareLogo className="h-10 w-auto md:h-11" />
+            <SantaHat />
           </Link>
 
           <nav aria-label="Main" className="ml-auto hidden items-center lg:flex">

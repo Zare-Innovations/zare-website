@@ -119,6 +119,92 @@
     return new THREE.CanvasTexture(c);
   }
 
+  /* ---- Christmas season (data-festive="true" on the element) ----
+     Addis Ababa becomes a gold star, the flights become gold lights that
+     warm each destination as they land, and snow falls through the frame. */
+  var GOLD = 0xf2c46d; /* --color-candle */
+  var TRAIL = 9;       /* sprites per festive flight: the light and its tail */
+
+  /* Four long rays, four short, over a soft bloom. White; tinted on use. */
+  function starTexture(THREE) {
+    var S = 256, C = S / 2;
+    var c = document.createElement('canvas');
+    c.width = c.height = S;
+    var x = c.getContext('2d');
+    var bloom = x.createRadialGradient(C, C, 0, C, C, C * 0.62);
+    bloom.addColorStop(0, 'rgba(255,255,255,.85)');
+    bloom.addColorStop(0.16, 'rgba(255,255,255,.34)');
+    bloom.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = bloom;
+    x.fillRect(0, 0, S, S);
+    for (var i = 0; i < 8; i++) {
+      var len = i % 2 ? C * 0.4 : C * 0.96, half = i % 2 ? 4 : 6;
+      x.save();
+      x.translate(C, C);
+      x.rotate(i * Math.PI / 4);
+      var ray = x.createLinearGradient(0, 0, 0, -len);
+      ray.addColorStop(0, 'rgba(255,255,255,1)');
+      ray.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = ray;
+      x.beginPath();
+      x.moveTo(-half, 0);
+      x.quadraticCurveTo(-1, -len * 0.25, 0, -len);
+      x.quadraticCurveTo(1, -len * 0.25, half, 0);
+      x.fill();
+      x.restore();
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  /* Snow in view space: position holds (ndc x, ndc y, distance), so the
+     field fills the frame at any aspect and the globe's core hides the
+     flakes that fall behind it. Nearer flakes are larger, softer, faster. */
+  function snowPoints(THREE, count, pr) {
+    var rand = rng(2512), pos = [], seed = [];
+    for (var i = 0; i < count; i++) {
+      pos.push(rand() * 2 - 1, rand() * 2 - 1, 4 + 5.5 * Math.sqrt(rand()));
+      seed.push(rand());
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 1));
+    var m = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 }, uOpacity: { value: 0 }, uPR: { value: pr }
+      },
+      transparent: true, depthWrite: false,
+      vertexShader: [
+        'attribute float aSeed; uniform float uTime; uniform float uPR;',
+        'varying float vA; varying float vSoft;',
+        'void main(){',
+        '  float d = position.z;',
+        '  float fall = uTime * (0.2 + 0.12 * aSeed) / d;',
+        '  float sway = sin(uTime * (0.25 + 0.3 * aSeed) + aSeed * 40.0) * 0.16 / d;',
+        '  float nx = mod(position.x + sway + uTime * 0.035 / d + 1.0, 2.0) - 1.0;',
+        '  float ny = mod(position.y - fall + 1.0, 2.0) - 1.0;',
+        '  float near = clamp((9.5 - d) / 5.5, 0.0, 1.0);',
+        '  vec4 v = vec4(nx * 1.06 * d / projectionMatrix[0][0],',
+        '                ny * 1.06 * d / projectionMatrix[1][1], -d, 1.0);',
+        '  gl_Position = projectionMatrix * v;',
+        '  gl_PointSize = (2.2 + 1.6 * aSeed + 5.0 * near * near) * uPR;',
+        '  vSoft = near;',
+        '  vA = mix(0.75, 0.32, near) * (0.6 + 0.4 * aSeed);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uOpacity; varying float vA; varying float vSoft;',
+        'void main(){',
+        '  float r = length(gl_PointCoord - 0.5) * 2.0;',
+        '  float a = 1.0 - smoothstep(mix(0.35, 0.05, vSoft), 1.0, r);',
+        '  gl_FragColor = vec4(0.9, 0.96, 0.98, a * vA * uOpacity);',
+        '}'
+      ].join('\n')
+    });
+    var p = new THREE.Points(g, m);
+    p.frustumCulled = false; /* its positions are not world coordinates */
+    return p;
+  }
+
   /* Deterministic PRNG (mulberry32) — identical field across reloads. */
   function rng(seed) {
     var a = seed >>> 0;
@@ -450,6 +536,7 @@
       var coarse = matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
       var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
       this._static = reduced;
+      var festive = this.dataset.festive === 'true';
       this._coarse = coarse;
 
       var renderer;
@@ -897,7 +984,7 @@
       /* delivery arcs from Addis Ababa + moving flight lights */
       var home = ll2v(MARKERS[0].ll[0], MARKERS[0].ll[1], GR * 1.005);
       var homeV = new THREE.Vector3(home.x, home.y, home.z);
-      this._curves = []; this._flights = [];
+      this._flights = [];
       MARKERS.forEach(function (m, i) {
         if (m.home) return;
         var pl = ll2v(m.ll[0], m.ll[1], GR * 1.005);
@@ -915,14 +1002,19 @@
         var am = lineMat(THREE, 0x40c1c7, 0.38);
         group.add(new THREE.LineSegments(ag, am));
         self._lineMats.push(am);
-        var fl = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: dtex, color: 0xd8fbfc, transparent: true, opacity: 0,
-          depthWrite: false, blending: THREE.AdditiveBlending
-        }));
-        fl.scale.setScalar(GR * 0.035);
-        group.add(fl);
-        self._curves.push(curve);
-        self._flights.push({ s: fl, off: i / MARKERS.length });
+        /* One light per arc; in season it is gold and draws a short tail. */
+        for (var k = 0; k < (festive ? TRAIL : 1); k++) {
+          var fade = 1 - k / TRAIL;
+          var fl = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: dtex, color: festive ? GOLD : 0xd8fbfc, transparent: true,
+            opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending
+          }));
+          fl.scale.setScalar(GR * (festive ? 0.044 * (0.35 + 0.65 * fade) : 0.035));
+          group.add(fl);
+          self._flights.push({
+            s: fl, curve: curve, off: i / MARKERS.length, lag: k * 0.011, dim: fade
+          });
+        }
       });
 
       /* pulsing served-country markers */
@@ -944,8 +1036,36 @@
         halo.scale.setScalar(base * 1.9);
         halo.position.copy(dot.position);
         group.add(halo);
-        self._pulse.push({ dot: dot, halo: halo, base: base, phase: i * 0.9 });
+        self._pulse.push({
+          dot: dot, halo: halo, base: base, phase: i * 0.9,
+          off: i / MARKERS.length, home: !!m.home
+        });
       });
+
+      if (festive) {
+        /* Star over Addis. Drawn without a depth test, or the sphere's own
+           bulge would cut its rays; _tick hides it on the far side. */
+        this._pulse[0].dot.material.color.setHex(GOLD);
+        this._pulse[0].halo.material.color.setHex(GOLD);
+        /* Same for the landing glows: they are wide enough to be sliced. */
+        for (var h = 1; h < this._pulse.length; h++) {
+          this._pulse[h].halo.material.depthTest = false;
+        }
+        var star = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: starTexture(THREE), color: GOLD, transparent: true, opacity: 0,
+          depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending
+        }));
+        star.position.copy(this._pulse[0].dot.position);
+        star.renderOrder = 2;
+        group.add(star);
+        this._star = star;
+        this._gold = new THREE.Color(GOLD);
+        this._teal = new THREE.Color(0x40c1c7);
+
+        this._snow = snowPoints(THREE, coarse ? 44 : 170, renderer.getPixelRatio());
+        this._snow.renderOrder = 1;
+        scene.add(this._snow);
+      }
       var hl = ll2v(MARKERS[0].ll[0], MARKERS[0].ll[1], GR * 1.02);
       this._homeLocal = new THREE.Vector3(hl.x, hl.y, hl.z);
 
@@ -1017,7 +1137,7 @@
         this._gate = 1;
         this._applyGate(1);
         this._flights.forEach(function (f, i) {
-          f.s.position.copy(self._curves[i].getPoint(0.35 + i * 0.08));
+          f.s.position.copy(f.curve.getPoint((0.35 + i * 0.08) % 1));
           f.s.material.opacity = 0.7;
         });
         this._pulse.forEach(function (pl2) {
@@ -1145,20 +1265,49 @@
           pl2.dot.material.opacity = (0.45 + 0.55 * w) * g;
           pl2.halo.material.opacity = (0.08 + 0.3 * w) * g;
           pl2.halo.scale.setScalar(pl2.base * (1.5 + 0.9 * w));
+          if (this._star && !pl2.home) {
+            /* A gold light has just landed: the marker warms, then cools. */
+            var since = (t * 0.11 + pl2.off) % 1;
+            /* Drawn over the sphere (see setup), so it fades by facing. */
+            var mz = pl2.dot.position.clone()
+              .applyMatrix4(this._group.matrixWorld).z - this._group.position.z;
+            var seen = Math.max(0, Math.min(1, (mz / this._worldR - 0.05) * 3));
+            var warm = Math.pow(Math.max(0, 1 - since / 0.22), 2);
+            pl2.dot.material.color.copy(this._teal).lerp(this._gold, warm);
+            pl2.halo.material.color.copy(pl2.dot.material.color);
+            pl2.halo.material.opacity = (pl2.halo.material.opacity + 0.5 * warm * g) * seen;
+            pl2.halo.scale.multiplyScalar(1 + 1.5 * warm);
+          }
         }
 
         this._pose();
         this._group.updateMatrixWorld();
         for (var j = 0; j < this._flights.length; j++) {
           var f = this._flights[j];
-          var ft = (t * 0.11 + f.off) % 1;
-          var pos = this._curves[j].getPoint(ft);
+          var ft = (t * 0.11 + f.off) % 1 - f.lag;
+          if (ft < 0) { f.s.material.opacity = 0; continue; }
+          var pos = f.curve.getPoint(ft);
           f.s.position.copy(pos);
           var wz = pos.clone().applyMatrix4(this._group.matrixWorld).z
             - this._group.position.z;
           f.s.material.opacity = Math.max(0, Math.min(1,
             (wz / this._worldR + 0.1) * 2.4))
-            * (0.35 + 0.65 * Math.sin(ft * Math.PI)) * g;
+            * (0.35 + 0.65 * Math.sin(ft * Math.PI)) * f.dim * g;
+        }
+
+        if (this._star) {
+          var sz = this._star.position.clone()
+            .applyMatrix4(this._group.matrixWorld).z - this._group.position.z;
+          var facing = Math.max(0, Math.min(1, (sz / this._worldR - 0.05) * 3));
+          /* Two slow, unrelated sines: a glimmer, not a blink. */
+          var glim = 0.5 + 0.3 * Math.sin(t * 1.1) + 0.2 * Math.sin(t * 2.7 + 1);
+          this._star.material.opacity = (0.7 + 0.3 * glim) * facing * g;
+          this._star.scale.setScalar(GR * (0.4 + 0.07 * glim));
+
+          /* Full at rest, thinner beside the globe's copy, gone by release. */
+          this._snow.material.uniforms.uTime.value = this._elapsed;
+          this._snow.material.uniforms.uOpacity.value =
+            (1 - 0.55 * g) * (1 - (this._scrollDriven ? this._hoP : 0));
         }
 
         if (this._label && this._label.classList.contains('on')) {
