@@ -55,6 +55,8 @@
    Unchanged scaffolding: one draw call for the particles, motion on the
    GPU from a handful of uniforms, IntersectionObserver lazy init,
    tab-visibility pause, reduced-motion static render, WebGL fallback. */
+import { SKATERS, drawSkater, glide } from './skater';
+
 (function () {
   if (customElements.get('zare-globe-write')) return;
 
@@ -120,8 +122,10 @@
   }
 
   /* ---- Christmas season (data-festive="true" on the element) ----
-     Addis Ababa becomes a gold star, the flights become gold lights that
-     warm each destination as they land, and snow falls through the frame. */
+     The rest field becomes powder falling onto a snowbank; scroll lifts it
+     and packs it into a snowball, which opens into a frosted globe: a gold
+     star on Addis Ababa, gold lights that warm each destination as they
+     land, strings of bulbs on the arcs, pines, and two skaters on the rim. */
   var GOLD = 0xf2c46d; /* --color-candle */
   var TRAIL = 9;       /* sprites per festive flight: the light and its tail */
 
@@ -156,6 +160,56 @@
     return new THREE.CanvasTexture(c);
   }
 
+  /* Pines in true 3D, standing on the sphere, merged into one mesh. Lighting
+     is baked into vertex colours: dark needles, snow on the upper faces. */
+  function pineGeometry(THREE, spots) {
+    var pos = [], col = [], tips = [];
+    var up = new THREE.Vector3(0, 1, 0), light = new THREE.Vector3(-0.5, 0.75, 0.45).normalize();
+    var needle = new THREE.Color(0x2fa38a), snow = new THREE.Color(0xffffff), c = new THREE.Color();
+    spots.forEach(function (s) {
+      var n0 = ll2v(s[0], s[1], 1), n = new THREE.Vector3(n0.x, n0.y, n0.z);
+      var h = s[2] * 0.82, q = new THREE.Quaternion().setFromUnitVectors(up, n);
+      for (var tier = 0; tier < 3; tier++) {
+        var th = h * 0.52, tr = h * (0.3 - tier * 0.07), base = h * (0.06 + tier * 0.23);
+        var cone = new THREE.ConeGeometry(tr, th, 7, 2, true).toNonIndexed();
+        cone.translate(0, base + th / 2, 0);
+        var p = cone.attributes.position, nn = cone.attributes.normal;
+        for (var i = 0; i < p.count; i++) {
+          var v = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i));
+          /* Clamped: rounding can dip below 0, and pow() would return NaN. */
+          var f = Math.max(0, Math.min(1, (v.y - base) / th));
+          var lit = 0.72 + 0.45 * Math.max(0,
+            new THREE.Vector3(nn.getX(i), nn.getY(i), nn.getZ(i)).applyQuaternion(q).dot(light));
+          c.copy(needle).lerp(snow, Math.pow(f, 1.1)).multiplyScalar(lit);
+          v.applyQuaternion(q).addScaledVector(n, GR * 0.992);
+          pos.push(v.x, v.y, v.z);
+          col.push(c.r, c.g, c.b);
+        }
+        cone.dispose();
+      }
+      var tip = n.clone().multiplyScalar(GR * 0.992 + h * 1.06);
+      tips.push(tip.x, tip.y, tip.z);
+    });
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    var tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.Float32BufferAttribute(tips, 3));
+    return { trees: g, tips: tg };
+  }
+
+  /* [lat, lon, height]. Hand-placed: a wood across the north,
+     clear of every marker and of the star. */
+  var PINES = [
+    [62, 12, .12], [65, 20, .1], [61, 27, .13], [66, 33, .1], [58, 36, .11],
+    [63, 45, .13], [57, 50, .1], [65, 58, .12], [59, 66, .1], [64, 78, .13],
+    [57, 86, .1], [62, 98, .12], [56, 108, .1], [64, 120, .13], [50, 24, .09],
+    [48, 11, .1], [46, 3, .08], [43, -5, .08], [50, 40, .1], [46, 70, .09],
+    [48, 96, .1], [62, -118, .13], [58, -98, .11], [52, -122, .12],
+    [50, -86, .11], [47, -72, .1], [44, -110, .11], [66, -140, .12],
+    [36, -84, .09]
+  ];
+
   /* Snow in view space: position holds (ndc x, ndc y, distance), so the
      field fills the frame at any aspect and the globe's core hides the
      flakes that fall behind it. Nearer flakes are larger, softer, faster. */
@@ -175,7 +229,7 @@
       transparent: true, depthWrite: false,
       vertexShader: [
         'attribute float aSeed; uniform float uTime; uniform float uPR;',
-        'varying float vA; varying float vSoft;',
+        'varying float vA; varying float vSoft; varying float vCrystal; varying float vSpin;',
         'void main(){',
         '  float d = position.z;',
         '  float fall = uTime * (0.2 + 0.12 * aSeed) / d;',
@@ -186,16 +240,28 @@
         '  vec4 v = vec4(nx * 1.06 * d / projectionMatrix[0][0],',
         '                ny * 1.06 * d / projectionMatrix[1][1], -d, 1.0);',
         '  gl_Position = projectionMatrix * v;',
-        '  gl_PointSize = (2.2 + 1.6 * aSeed + 5.0 * near * near) * uPR;',
+        '  vCrystal = step(0.8, fract(aSeed * 57.3));',
+        '  vSpin = uTime * (aSeed - 0.5) * 0.9 + aSeed * 6.0;',
+        '  gl_PointSize = mix(2.2 + 1.6 * aSeed + 5.0 * near * near, 10.0 + 9.0 * near, vCrystal) * uPR;',
         '  vSoft = near;',
         '  vA = mix(0.75, 0.32, near) * (0.6 + 0.4 * aSeed);',
         '}'
       ].join('\n'),
       fragmentShader: [
-        'uniform float uOpacity; varying float vA; varying float vSoft;',
+        'uniform float uOpacity; varying float vA; varying float vSoft; varying float vCrystal; varying float vSpin;',
         'void main(){',
         '  float r = length(gl_PointCoord - 0.5) * 2.0;',
         '  float a = 1.0 - smoothstep(mix(0.35, 0.05, vSoft), 1.0, r);',
+        /* Six arms, each with one pair of barbs, folded into one sector. */
+        '  if (vCrystal > 0.5) {',
+        '    vec2 q = (gl_PointCoord - 0.5) * 2.0;',
+        '    float an = mod(atan(q.y, q.x) + vSpin, 1.0471976) - 0.5235988;',
+        '    vec2 s = r * vec2(cos(an), abs(sin(an)));',
+        '    float arm = 1.0 - smoothstep(0.03, 0.13, s.y);',
+        '    float barb = 1.0 - smoothstep(0.03, 0.12, abs(s.y - (s.x - 0.42) * 0.9));',
+        '    barb *= step(0.42, s.x) * step(s.x, 0.74);',
+        '    a = max(arm, barb) * (1.0 - smoothstep(0.86, 0.98, r));',
+        '  }',
         '  gl_FragColor = vec4(0.9, 0.96, 0.98, a * vA * uOpacity);',
         '}'
       ].join('\n')
@@ -782,7 +848,10 @@
           uReveal: { value: 0 },
           uHandoff: { value: 0 },
           uWorldR: { value: this._worldR },
-          uPR: { value: Math.min(window.devicePixelRatio || 1, 2) }
+          uPR: { value: Math.min(window.devicePixelRatio || 1, 2) },
+          uSnow: { value: festive ? 1 : 0 },
+          /* Share of the field that falls; the rest is snowbank. */
+          uPowder: { value: coarse ? 0.1 : 0.3 }
         },
         vertexShader: [
           'attribute vec3 aNorm; attribute vec3 aNoise;',
@@ -791,6 +860,7 @@
           'uniform float uTime; uniform float uForm; uniform float uDrift;',
           'uniform sampler2D uTraj; uniform float uRows; uniform float uSamples;',
           'uniform float uFlowStart; uniform vec3 uPlane; uniform float uReveal; uniform float uHandoff; uniform float uWorldR; uniform float uPR;',
+          'uniform float uSnow; uniform float uPowder; varying float vLit;',
           'varying float vShade; varying float vFade; varying float vForm; varying float vRest; varying float vEth; varying float vHalo; varying float vHop;',
           'float wmod(float v, float r){ return mod(mod(v, r) + r, r); }',
           'vec4 traj(float row, float u){',
@@ -855,6 +925,38 @@
           '  pos.x += (fract(aPhase * 0.618) - 0.5) * hop * 1.8;',
           '  vHalo = rv;',
           '  vec4 mv = modelViewMatrix * vec4(pos, 1.0);',
+          /* CHRISTMAS REST: in view space, a third of the field falls as
+             powder and the rest lies as a snowbank along the frame's foot,
+             low under the copy and drifting up into the corners. Each
+             grain leaves for the stream on its own beat, with a gust. */
+          '  float settle = 0.0; float grain = 1.0; float glow = 1.0;',
+          '  if (uSnow > 0.5) {',
+          '    float h1 = fract(aPhase * 43.17), h2 = fract(aShade * 91.7), h3 = fract(aPhase * 17.3 + aShade * 5.1);',
+          '    float lift = smoothstep(0.0, 1.0, clamp((uForm - 0.22 * h3) / 0.36, 0.0, 1.0));',
+          '    settle = 1.0 - lift;',
+          '    if (settle > 0.0) {',
+          '      float dist = 4.8 + 3.4 * h3;',
+          '      float x; float y;',
+          '      if (fract(aShade * 7.7) < uPowder) {',
+          '        x = mod(h1 * 2.0 + uTime * 0.05 / dist + sin(uTime * 0.3 + aPhase * 3.0) * 0.012, 2.0) - 1.0;',
+          '        y = mod(h2 * 2.0 - uTime * (0.16 + 0.16 * h3) / dist, 2.0) - 1.0;',
+          '        float big = step(0.965, fract(aPhase * 7.9));',
+          '        grain = mix(1.1 + h1, 3.2 + 3.0 * h2, big);',
+          '        glow = mix(0.5, 1.15, big);',
+          '      } else {',
+          '        x = h1 * 2.04 - 1.02;',
+          '        float crest = 0.07 + 0.2 * pow(abs(x), 3.0) + 0.018 * sin(x * 7.0 + 1.0) + 0.01 * sin(x * 17.0);',
+          '        y = -1.02 + crest * sqrt(h2);',
+          '        grain = 1.3 + 1.2 * h3;',
+          '        glow = 0.6 + 0.9 * pow(max(0.0, sin(uTime * 0.8 + aPhase * 9.0)), 12.0);',
+          '      }',
+          '      vec3 still = vec3(x * dist / projectionMatrix[0][0], y * dist / projectionMatrix[1][1], -dist);',
+          '      float gust = sin(lift * 3.14159);',
+          '      still += vec3(sin(aPhase + lift * 5.0), cos(aPhase * 1.3 + lift * 4.0), 0.0) * 0.45 * gust;',
+          '      mv.xyz = mix(mv.xyz, still, settle);',
+          '    }',
+          '  }',
+          '  vLit = 0.42 + 0.75 * max(0.0, dot(normalize(normalMatrix * aNorm), normalize(vec3(-0.5, 0.7, 0.55))));',
           '  gl_Position = projectionMatrix * mv;',
           /* Keep the revealed globe CLEAN: halo particles crossing in
              front of the disc are veiled out; the shell shows around the
@@ -872,11 +974,13 @@
           '  gl_PointSize = aSize * uPR * (22.0 / -mv.z) * (0.5 + 0.5 * tsp)',
           '    * mix(mix(0.6, 1.4, dt) * aBig, 1.0, tsp) * (1.0 + aEth * 0.25 * tsp)',
           '    * (1.0 - vHalo * 0.35 + hop * 0.55);',
+          '  gl_PointSize = mix(gl_PointSize, grain * uPR, settle);',
           '  vShade = aShade;',
           '  float edge = smoothstep(0.0, 0.05, flowing)',
           '             * (1.0 - smoothstep(flowRange - 0.05, flowRange, flowing));',
           '  float tw = 0.85 + 0.15 * sin(uTime * 0.55 + aPhase * 4.0);',
           '  vFade = mix(0.72 * tw * mix(0.55, 1.0, dt) * edge, 1.0, tsp);',
+          '  vFade = mix(vFade, glow, settle);',
           '  vFade *= 1.0 - veil * 0.9;',
           '  vFade *= 1.0 - smoothstep(0.82, 1.0, hop) * 0.7;',
           '  vHop = hop;',
@@ -886,6 +990,7 @@
           '}'
         ].join('\n'),
         fragmentShader: [
+          'uniform float uSnow; varying float vLit;',
           'varying float vShade; varying float vFade; varying float vForm; varying float vRest; varying float vEth; varying float vHalo; varying float vHop;',
           'void main(){',
           '  float d = length(gl_PointCoord - 0.5);',
@@ -902,9 +1007,12 @@
           '  land = mix(land, ethC, vEth);',
           '  vec3 pale = vec3(0.86, 0.94, 0.97);',
           '  vec3 col = mix(pale, land, vForm);',
-          '  col = mix(col, vec3(0.35, 0.80, 0.83), vHalo * 0.8);',
+          /* The snowball: white, lit from the upper left. Its halo stays
+             snow rather than turning atmosphere teal. */
+          '  col = mix(col, mix(vec3(0.45, 0.68, 0.82), vec3(1.0), vLit) * (0.55 + 0.6 * vLit), uSnow * vForm);',
+          '  col = mix(col, mix(vec3(0.35, 0.80, 0.83), vec3(0.80, 0.93, 0.98), uSnow), vHalo * 0.8);',
           '  col = mix(col, vec3(0.10, 0.81, 0.82), vHop);',
-          '  float alpha = a * (0.30 + 0.26 * vRest) * (1.0 + vEth * 0.8);',
+          '  float alpha = a * (0.30 + 0.26 * vRest) * (1.0 + 1.1 * uSnow * vForm * (1.0 - vHalo)) * (1.0 + vEth * 0.8);',
           '  gl_FragColor = vec4(col, alpha * (1.0 - vHalo * 0.45 * (1.0 - vHop)) * (1.0 + vHop * 0.6));',
           '}'
         ].join('\n')
@@ -918,7 +1026,29 @@
          Rendered first so the depth buffer is in place for everything else. */
       var core = new THREE.Mesh(
         new THREE.SphereGeometry(GR * 0.992, 64, 40),
-        new THREE.MeshBasicMaterial({ color: 0x03111b, transparent: true, opacity: 0 })
+        festive ? new THREE.ShaderMaterial({
+          /* Frozen sea: deep ice, a cold rim, and light from the upper left. */
+          uniforms: { uOpacity: { value: 0 } }, transparent: true,
+          vertexShader: [
+            'varying vec3 vN; varying vec3 vP; varying vec3 vO;',
+            'void main(){ vO = normalize(position); vN = normalize(normalMatrix * normal);',
+            '  vec4 m = modelViewMatrix * vec4(position, 1.0); vP = m.xyz;',
+            '  gl_Position = projectionMatrix * m; }'
+          ].join('\n'),
+          fragmentShader: [
+            'uniform float uOpacity; varying vec3 vN; varying vec3 vP; varying vec3 vO;',
+            'void main(){',
+            '  vec3 n = normalize(vN); vec3 e = normalize(-vP);',
+            '  float rim = pow(1.0 - max(0.0, dot(n, e)), 2.6);',
+            '  float lit = max(0.0, dot(n, normalize(vec3(-0.5, 0.7, 0.55))));',
+            '  vec3 c = mix(vec3(0.012, 0.075, 0.12), vec3(0.05, 0.21, 0.30), lit);',
+            '  c += vec3(0.30, 0.55, 0.66) * rim * (0.35 + 0.65 * lit);',
+            '  float edge = 0.86 + 0.035 * sin(atan(vO.x, vO.z) * 5.0) + 0.02 * sin(atan(vO.x, vO.z) * 13.0);',
+            '  c = mix(c, vec3(0.62, 0.79, 0.86) * (0.45 + 0.6 * lit), smoothstep(edge, edge + 0.05, vO.y) * 0.85);',
+            '  gl_FragColor = vec4(c, uOpacity);',
+            '}'
+          ].join('\n')
+        }) : new THREE.MeshBasicMaterial({ color: 0x03111b, transparent: true, opacity: 0 })
       );
       core.renderOrder = -1;
       core.visible = false;
@@ -943,8 +1073,8 @@
         return g2;
       })();
       var landMat = new THREE.PointsMaterial({
-        map: dtex, color: 0xa8dde1,
-        size: (coarse ? 0.017 : 0.0125) * this._worldR,
+        map: dtex, color: festive ? 0xf4fbff : 0xa8dde1,
+        size: (coarse ? 0.017 : festive ? 0.0155 : 0.0125) * this._worldR,
         transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, sizeAttenuation: true
       });
@@ -977,7 +1107,7 @@
         group.add(new THREE.LineSegments(segmentsGeometry(THREE, polys, r), m));
         self._lineMats.push(m);
       };
-      addLines(geo.coast, GR * 1.002, 0x7adfe3, 0.5);
+      addLines(geo.coast, GR * 1.002, festive ? 0xdff5fb : 0x7adfe3, 0.5);
       addLines(geo.border, GR * 1.0015, 0x40c1c7, 0.16);
       addLines(geo.eth, GR * 1.003, 0x10cfd1, 0.95);
 
@@ -1061,6 +1191,75 @@
         this._star = star;
         this._gold = new THREE.Color(GOLD);
         this._teal = new THREE.Color(0x40c1c7);
+
+        var pines = pineGeometry(THREE, PINES);
+        this._pineMat = new THREE.MeshBasicMaterial({
+          vertexColors: true, transparent: true, opacity: 0
+        });
+        this._pines = new THREE.Mesh(pines.trees, this._pineMat);
+        group.add(this._pines);
+        this._tipMat = new THREE.PointsMaterial({
+          map: dtex, color: GOLD, size: 0.05 * this._worldR, transparent: true,
+          opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending
+        });
+        group.add(new THREE.Points(pines.tips, this._tipMat));
+
+        /* Bulbs strung along the arcs, in two sets that twinkle in turn. */
+        this._bulbs = [0, 1].map(function (set) {
+          var bp = [], bc = [], tint = new THREE.Color();
+          var hues = [GOLD, 0xff5a5f, 0x6fe6ea];
+          self._flights.forEach(function (f) {
+            if (f.lag) return;
+            for (var b = 1 + set; b < 18; b += 2) {
+              var at = f.curve.getPoint(b / 18);
+              bp.push(at.x, at.y, at.z);
+              tint.setHex(hues[b % 3]);
+              bc.push(tint.r, tint.g, tint.b);
+            }
+          });
+          var bg = new THREE.BufferGeometry();
+          bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
+          bg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3));
+          var bm = new THREE.PointsMaterial({
+            map: dtex, vertexColors: true, size: 0.042 * self._worldR,
+            transparent: true, opacity: 0, depthWrite: false,
+            blending: THREE.AdditiveBlending
+          });
+          group.add(new THREE.Points(bg, bm));
+          return bm;
+        });
+
+        /* Skaters on the rim. In the scene, not the group: they keep to the
+           silhouette's upper edge while the world turns beneath them. */
+        this._skaters = SKATERS.map(function (look, si) {
+          var cv = document.createElement('canvas');
+          cv.width = cv.height = 192;
+          var tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          var sp = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false
+          }));
+          sp.center.set(0.5, 0.08);
+          sp.scale.setScalar(self._worldR * (si ? 0.2 : 0.255));
+          sp.renderOrder = 4;
+          scene.add(sp);
+          var tc = [], TN = 48;
+          for (var q = 0; q < TN; q++) {
+            var fd = Math.pow(1 - q / (TN - 1), 1.6);
+            tc.push(0.85 * fd, 0.96 * fd, fd);
+          }
+          var tg = new THREE.BufferGeometry();
+          tg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TN * 3), 3));
+          tg.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3));
+          var trail = new THREE.Line(tg, new THREE.LineBasicMaterial({
+            vertexColors: true, transparent: true, opacity: 0, depthTest: false,
+            depthWrite: false, blending: THREE.AdditiveBlending
+          }));
+          trail.frustumCulled = false;
+          trail.renderOrder = 3;
+          scene.add(trail);
+          return { look: look, ctx: cv.getContext('2d'), tex: tex, sprite: sp, trail: trail, n: TN, lag: si * 0.8 };
+        });
 
         this._snow = snowPoints(THREE, coarse ? 44 : 170, renderer.getPixelRatio());
         this._snow.renderOrder = 1;
@@ -1196,11 +1395,47 @@
     _applyGate(g) {
       this._gate = g;
       this._core.visible = g > 0.02;
-      this._core.material.opacity = g;
-      this._landMat.opacity = 0.62 * g;
+      if (this._core.material.uniforms) this._core.material.uniforms.uOpacity.value = g;
+      else this._core.material.opacity = g;
+      this._landMat.opacity = (this._star ? 0.8 : 0.62) * g;
       this._ethMat.opacity = 0.95 * g;
       for (var i = 0; i < this._lineMats.length; i++) {
         this._lineMats[i].uniforms.uGate.value = g;
+      }
+    }
+
+    /* The rim is where sight lines graze the sphere, a little outside its
+       radius in perspective. Angles run counter-clockwise from the right;
+       the run stays on the upper arc, clear of the copy beside the globe. */
+    _skate(t, g) {
+      var D = this._camera.position.z, R = this._worldR;
+      var rim = R * D / Math.sqrt(D * D - R * R) * 1.004;
+      var gx = this._group.position.x, gy = this._group.position.y;
+      var angleAt = function (time) { return 1.85 - 1.02 * glide(time, 21).x; };
+      for (var i = 0; i < this._skaters.length; i++) {
+        var s = this._skaters[i], on = g > 0.02;
+        s.sprite.visible = s.trail.visible = on;
+        if (!on) continue;
+        var time = t - s.lag, pose = glide(time, 21), a = angleAt(time);
+        s.sprite.position.set(gx + rim * Math.cos(a), gy + rim * Math.sin(a), 0);
+        s.sprite.material.rotation = a - Math.PI / 2;
+        s.sprite.material.opacity = g;
+
+        var c = s.ctx, S = c.canvas.width;
+        c.clearRect(0, 0, S, S);
+        c.save();
+        c.translate(S / 2, S * 0.92);
+        drawSkater(c, S * 0.84, s.look, time * 3.1, pose);
+        c.restore();
+        s.tex.needsUpdate = true;
+
+        var tp = s.trail.geometry.attributes.position;
+        for (var k = 0; k < s.n; k++) {
+          var b = angleAt(time - k * 0.05);
+          tp.setXYZ(k, gx + rim * Math.cos(b), gy + rim * Math.sin(b), 0);
+        }
+        tp.needsUpdate = true;
+        s.trail.material.opacity = 0.9 * g;
       }
     }
 
@@ -1303,6 +1538,13 @@
           var glim = 0.5 + 0.3 * Math.sin(t * 1.1) + 0.2 * Math.sin(t * 2.7 + 1);
           this._star.material.opacity = (0.7 + 0.3 * glim) * facing * g;
           this._star.scale.setScalar(GR * (0.4 + 0.07 * glim));
+
+          this._pines.visible = g > 0.02;
+          this._pineMat.opacity = g;
+          this._tipMat.opacity = (0.6 + 0.4 * glim) * g;
+          this._bulbs[0].opacity = (0.6 + 0.4 * Math.sin(t * 1.6)) * g;
+          this._bulbs[1].opacity = (0.6 - 0.4 * Math.sin(t * 1.6)) * g;
+          this._skate(t, g);
 
           /* Full at rest, thinner beside the globe's copy, gone by release. */
           this._snow.material.uniforms.uTime.value = this._elapsed;
