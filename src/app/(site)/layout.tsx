@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { fontVariables } from '@/styles/fonts';
 import { AnimGate } from '@/components/motion/anim-gate';
+import { SeasonGate } from '@/components/motion/season-gate';
 
 /**
  * The rebuilt marketing site.
@@ -19,6 +20,7 @@ export default function SiteLayout({ children }: { children: ReactNode }) {
   return (
     <div data-zare-site className={fontVariables}>
       <AnimGate />
+      <SeasonGate />
       {children}
     </div>
   );

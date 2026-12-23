@@ -39,6 +39,7 @@ export function ContactCta() {
       label="Contact"
       atmosphere="rings"
       atmosphereAnchors={['82% 22%', '96% 22%']}
+      className="festive-glow"
     >
       <Eyebrow>Next step</Eyebrow>
       <Heading level={2} size="display-1" className="mt-6 max-w-[12em]">

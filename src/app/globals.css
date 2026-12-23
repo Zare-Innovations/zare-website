@@ -95,6 +95,14 @@
      colour the site has two brands. */
   --color-accent-depth: #4facfe;
 
+  /* --- season ----------------------------------------------------
+     Christmas only (html[data-season]); never part of the brand palette.
+     Candle is mirrored as GOLD in globe-write.js.                     */
+  --color-candle: #f2c46d;
+  --color-festive-red: #c4303b;
+  --color-festive-red-deep: #8f1f2b;
+  --color-festive-snow: #f7f4ee;
+
   /* --- type families --------------------------------------------- */
   --font-display: var(--font-sora), system-ui, sans-serif;
   --font-body: var(--font-manrope), system-ui, sans-serif;
@@ -1035,6 +1043,63 @@ zare-globe-write .globe-label {
 
 zare-globe-write .globe-label.on {
   opacity: 1;
+}
+
+/* ====================================================================
+   CHRISTMAS SEASON
+   Gated on html[data-season='christmas'], which SeasonGate sets between
+   1 December and 7 January. The hero's star, gold lights and snow live in
+   globe-write.js.
+   ==================================================================== */
+.santa-hat {
+  display: none;
+}
+
+/* Perched on the top left corner of the logo's tile. Sized in % of the
+   lockup so it holds its place at both header heights. */
+[data-season='christmas'] .santa-hat {
+  display: block;
+  position: absolute;
+  left: -8%;
+  top: -29%;
+  width: 28%;
+  height: auto;
+  pointer-events: none;
+  transform: rotate(-14deg);
+  transform-origin: 40% 90%;
+  animation: santa-hat-settle 700ms var(--ease-enter);
+}
+
+@keyframes santa-hat-settle {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) rotate(4deg);
+  }
+}
+
+/* Candlelight behind the contact section, centred in its ring pair. */
+[data-season='christmas'] .festive-glow {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-season='christmas'] .festive-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: radial-gradient(
+    ellipse 640px 460px at 82% 22%,
+    color-mix(in srgb, var(--color-candle) 17%, transparent),
+    transparent 72%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-season='christmas'] .santa-hat {
+    animation: none;
+  }
 }
 
 /* Reveal.
