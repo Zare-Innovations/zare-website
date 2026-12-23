@@ -5,6 +5,7 @@ import { Container } from '@/components/layout/container';
 import { MonoLabel } from '@/components/typography/mono-label';
 import { servicePaths } from '@/content/services';
 import { GlobeHeroCanvas } from '@/components/three/globe-hero-canvas';
+import { HeroSkaters } from './hero-skaters';
 
 // Imported directly rather than through next/dynamic — see hero.tsx.
 
@@ -174,7 +175,8 @@ export function HeroGlobe() {
           {/* State 1. The cards part outward in X and clear the frame —
               see hero.tsx for the rationale. */}
           <div data-hero-cards className="mt-8 flex flex-col items-center gap-5">
-            <div className="grid w-full gap-4 sm:grid-cols-2 lg:max-w-4xl">
+            <div className="relative grid w-full gap-4 sm:grid-cols-2 lg:max-w-4xl">
+              <HeroSkaters />
               {/* The cards route to their homepage SECTIONS (01 and 02) —
                   the hero offers orientation, not a contact shortcut; the
                   sections carry their own CTAs. */}
