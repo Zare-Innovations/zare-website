@@ -94,7 +94,7 @@ export function HeroGlobe() {
               Rooted in Ethiopia. Connected to the world.
             </h2>
             <p
-              className="text-body text-on-dark"
+              className="text-body text-on-dark max-md:text-body-sm"
               style={{
                 maxWidth: '46ch',
                 textShadow: '0 1px 18px rgba(2,15,24,.8)',
@@ -106,17 +106,17 @@ export function HeroGlobe() {
               talent who join your team. Vetted to global standards, working
               your hours, accountable through one firm.
             </p>
-            <div className="mt-2 flex flex-wrap gap-3">
+            <div className="mt-2 flex flex-wrap gap-3 max-md:w-full max-md:gap-2 max-md:text-[14px]">
               <Link
                 href="/contact"
-                className="inline-flex h-12 items-center rounded-md px-7 font-semibold no-underline transition-opacity hover:opacity-85"
+                className="inline-flex h-12 items-center rounded-md px-7 font-semibold max-md:flex-auto max-md:justify-center max-md:px-2 no-underline transition-opacity hover:opacity-85"
                 style={{ background: '#40c1c7', color: '#03141d' }}
               >
                 Start a project
               </Link>
               <Link
                 href="/work"
-                className="inline-flex h-12 items-center rounded-md border px-6 font-semibold no-underline backdrop-blur-[3px] transition-colors hover:border-accent"
+                className="inline-flex h-12 items-center rounded-md border px-6 font-semibold max-md:flex-auto max-md:justify-center max-md:px-2 no-underline backdrop-blur-[3px] transition-colors hover:border-accent"
                 style={{
                   borderColor: 'rgba(64,193,199,.45)',
                   color: '#cfeef0',
