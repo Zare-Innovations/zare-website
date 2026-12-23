@@ -1250,12 +1250,40 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       this._group.position.y = 0;
     }
 
+    /* Phones: the copy card covers the lower screen, so the globe is seated
+       with its equator on the card's top edge. `top` and `bottom` are the
+       clear band between header and card, in px; null puts it back. The
+       globe never rises under the header: where the band is shorter than
+       half the globe, the card covers a little more of it. */
+    setSeat(top, bottom) {
+      this._seat = top === null ? null : { top: top, bottom: bottom };
+      this._applyLift();
+    }
+
+    /* The lift shifts the camera's view, not the group: the bake depends on
+       where the group sits. It rides the reveal, so the write stays centred. */
+    _applyLift() {
+      if (!this._camera || !this._group) return;
+      var w = this.clientWidth || 1, h = this.clientHeight || 1, lift = 0;
+      if (this._seat) {
+        var halfViewH = Math.tan(this._camera.fov * Math.PI / 360) *
+          this._camera.position.z;
+        var r = this._worldR / halfViewH * (h / 2);
+        var centre = Math.max(this._seat.bottom, this._seat.top + r * 1.12);
+        var g = this._gate || 0;
+        lift = Math.max(0, h / 2 - centre) * g * g * (3 - 2 * g);
+      }
+      if (lift) this._camera.setViewOffset(w, h, 0, lift, w, h);
+      else if (this._camera.view) this._camera.clearViewOffset();
+    }
+
     _resize() {
       if (!this._renderer) return;
       var w = this.clientWidth || 1, h = this.clientHeight || 1;
       this._renderer.setSize(w, h, false);
       this._camera.aspect = w / h;
       this._camera.updateProjectionMatrix();
+      this._applyLift();
       if (this._static) this._renderOnce();
     }
 
@@ -1282,6 +1310,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
        globe fades in as the particle sphere lifts off around it. */
     _applyGate(g) {
       this._gate = g;
+      if (this._seat) this._applyLift();
       this._core.visible = g > 0.02;
       if (this._core.material.uniforms) this._core.material.uniforms.uOpacity.value = g;
       else this._core.material.opacity = g;
