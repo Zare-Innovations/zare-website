@@ -131,9 +131,10 @@ export function HeroGlobe() {
         {/* Top padding is fluid against VIEWPORT HEIGHT, not width — see
             hero.tsx for the full rationale. `data-hero-copy` is the
             phone slide's handle: the driver measures this block's
-            overhang and CSS translates it. */}
-        <Container className="relative z-[4] flex flex-1 flex-col pb-12 pt-[clamp(104px,13vh,168px)]">
-          <div data-hero-copy className="flex flex-1 flex-col">
+            overhang and CSS translates it. Both wrappers need `min-h-0`:
+            without it they grow to fit the copy and the overhang reads 0. */}
+        <Container className="relative z-[4] flex min-h-0 flex-1 flex-col pb-12 pt-[clamp(104px,13vh,168px)]">
+          <div data-hero-copy className="flex min-h-0 flex-1 flex-col">
           <div
             data-hero-head
             className="flex flex-1 flex-col items-center justify-center gap-5 text-center"
