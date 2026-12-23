@@ -1094,6 +1094,18 @@ zare-globe-write .globe-label.on {
     center / 100% 100% no-repeat;
 }
 
+/* On phones the globe copy sits over the snowcap, which is far brighter than
+   the usual globe, so its scrim has to hold all the way up. */
+@media (max-width: 768px) {
+  [data-season='christmas'] [data-hero-scroll] [data-hero-desc] {
+    background: linear-gradient(
+      to top,
+      rgba(2, 15, 24, 0.94) 60%,
+      rgba(2, 15, 24, 0.8)
+    );
+  }
+}
+
 /* Candlelight behind the contact section, centred in its ring pair. */
 [data-season='christmas'] .festive-glow {
   position: relative;
