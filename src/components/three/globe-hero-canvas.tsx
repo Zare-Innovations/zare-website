@@ -9,6 +9,7 @@ type GlobeElement = HTMLElement & {
   setFormProgress?: (p: number) => void;
   setReveal?: (r: number) => void;
   setHandoff?: (t: number) => void;
+  setSeat?: (top: number | null, bottom: number) => void;
   setScrollDriven?: (on: boolean) => void;
 };
 
@@ -230,6 +231,13 @@ export function GlobeHeroCanvas({
       const overflow =
         narrow && copy ? Math.max(0, copy.scrollHeight - copy.clientHeight) : 0;
       host.style.setProperty('--hero-overflow', `${Math.round(overflow)}px`);
+      // The desc card covers the lower screen on phones: seat the globe in
+      // the clear band above it. offsetTop ignores the entrance transform.
+      if (narrow && desc) {
+        el.setSeat?.(document.querySelector('header')?.offsetHeight ?? 0, desc.offsetTop);
+      } else {
+        el.setSeat?.(null, 0);
+      }
     };
     const readScroll = () => clamp01((window.scrollY - top) / range);
 
