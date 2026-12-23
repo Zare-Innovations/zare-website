@@ -55,7 +55,7 @@
    Unchanged scaffolding: one draw call for the particles, motion on the
    GPU from a handful of uniforms, IntersectionObserver lazy init,
    tab-visibility pause, reduced-motion static render, WebGL fallback. */
-import { SKATERS, drawSkater, glide } from './skater';
+import { createIceMaterial, createWinterGlobe } from './winter-globe';
 
 (function () {
   if (customElements.get('zare-globe-write')) return;
@@ -125,9 +125,10 @@ import { SKATERS, drawSkater, glide } from './skater';
      The rest field becomes powder falling onto a snowbank; scroll lifts it
      and packs it into a snowball, which opens into a frosted globe: a gold
      star on Addis Ababa, gold lights that warm each destination as they
-     land, strings of bulbs on the arcs, pines, and two skaters on the rim. */
+     land, and strings of bulbs on the arcs. The ice, the pines and cabins,
+     and the skaters live in winter-globe.ts. */
   var GOLD = 0xf2c46d; /* --color-candle */
-  var TRAIL = 9;       /* sprites per festive flight: the light and its tail */
+  var TRAIL = 14;      /* sprites per festive flight: the light and its tail */
 
   /* Four long rays, four short, over a soft bloom. White; tinted on use. */
   function starTexture(THREE) {
@@ -159,56 +160,6 @@ import { SKATERS, drawSkater, glide } from './skater';
     }
     return new THREE.CanvasTexture(c);
   }
-
-  /* Pines in true 3D, standing on the sphere, merged into one mesh. Lighting
-     is baked into vertex colours: dark needles, snow on the upper faces. */
-  function pineGeometry(THREE, spots) {
-    var pos = [], col = [], tips = [];
-    var up = new THREE.Vector3(0, 1, 0), light = new THREE.Vector3(-0.5, 0.75, 0.45).normalize();
-    var needle = new THREE.Color(0x2fa38a), snow = new THREE.Color(0xffffff), c = new THREE.Color();
-    spots.forEach(function (s) {
-      var n0 = ll2v(s[0], s[1], 1), n = new THREE.Vector3(n0.x, n0.y, n0.z);
-      var h = s[2] * 0.82, q = new THREE.Quaternion().setFromUnitVectors(up, n);
-      for (var tier = 0; tier < 3; tier++) {
-        var th = h * 0.52, tr = h * (0.3 - tier * 0.07), base = h * (0.06 + tier * 0.23);
-        var cone = new THREE.ConeGeometry(tr, th, 7, 2, true).toNonIndexed();
-        cone.translate(0, base + th / 2, 0);
-        var p = cone.attributes.position, nn = cone.attributes.normal;
-        for (var i = 0; i < p.count; i++) {
-          var v = new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i));
-          /* Clamped: rounding can dip below 0, and pow() would return NaN. */
-          var f = Math.max(0, Math.min(1, (v.y - base) / th));
-          var lit = 0.72 + 0.45 * Math.max(0,
-            new THREE.Vector3(nn.getX(i), nn.getY(i), nn.getZ(i)).applyQuaternion(q).dot(light));
-          c.copy(needle).lerp(snow, Math.pow(f, 1.1)).multiplyScalar(lit);
-          v.applyQuaternion(q).addScaledVector(n, GR * 0.992);
-          pos.push(v.x, v.y, v.z);
-          col.push(c.r, c.g, c.b);
-        }
-        cone.dispose();
-      }
-      var tip = n.clone().multiplyScalar(GR * 0.992 + h * 1.06);
-      tips.push(tip.x, tip.y, tip.z);
-    });
-    var g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    var tg = new THREE.BufferGeometry();
-    tg.setAttribute('position', new THREE.Float32BufferAttribute(tips, 3));
-    return { trees: g, tips: tg };
-  }
-
-  /* [lat, lon, height]. Hand-placed: a wood across the north,
-     clear of every marker and of the star. */
-  var PINES = [
-    [62, 12, .12], [65, 20, .1], [61, 27, .13], [66, 33, .1], [58, 36, .11],
-    [63, 45, .13], [57, 50, .1], [65, 58, .12], [59, 66, .1], [64, 78, .13],
-    [57, 86, .1], [62, 98, .12], [56, 108, .1], [64, 120, .13], [50, 24, .09],
-    [48, 11, .1], [46, 3, .08], [43, -5, .08], [50, 40, .1], [46, 70, .09],
-    [48, 96, .1], [62, -118, .13], [58, -98, .11], [52, -122, .12],
-    [50, -86, .11], [47, -72, .1], [44, -110, .11], [66, -140, .12],
-    [36, -84, .09]
-  ];
 
   /* Snow in view space: position holds (ndc x, ndc y, distance), so the
      field fills the frame at any aspect and the globe's core hides the
@@ -608,7 +559,7 @@ import { SKATERS, drawSkater, glide } from './skater';
       var renderer;
       try {
         renderer = new THREE.WebGLRenderer({
-          antialias: !coarse, alpha: true,
+          antialias: !coarse || this.dataset.festive === 'true', alpha: true,
           powerPreference: 'low-power', preserveDrawingBuffer: true
         });
       } catch (e) { this._fallback(); return; }
@@ -1026,29 +977,8 @@ import { SKATERS, drawSkater, glide } from './skater';
          Rendered first so the depth buffer is in place for everything else. */
       var core = new THREE.Mesh(
         new THREE.SphereGeometry(GR * 0.992, 64, 40),
-        festive ? new THREE.ShaderMaterial({
-          /* Frozen sea: deep ice, a cold rim, and light from the upper left. */
-          uniforms: { uOpacity: { value: 0 } }, transparent: true,
-          vertexShader: [
-            'varying vec3 vN; varying vec3 vP; varying vec3 vO;',
-            'void main(){ vO = normalize(position); vN = normalize(normalMatrix * normal);',
-            '  vec4 m = modelViewMatrix * vec4(position, 1.0); vP = m.xyz;',
-            '  gl_Position = projectionMatrix * m; }'
-          ].join('\n'),
-          fragmentShader: [
-            'uniform float uOpacity; varying vec3 vN; varying vec3 vP; varying vec3 vO;',
-            'void main(){',
-            '  vec3 n = normalize(vN); vec3 e = normalize(-vP);',
-            '  float rim = pow(1.0 - max(0.0, dot(n, e)), 2.6);',
-            '  float lit = max(0.0, dot(n, normalize(vec3(-0.5, 0.7, 0.55))));',
-            '  vec3 c = mix(vec3(0.012, 0.075, 0.12), vec3(0.05, 0.21, 0.30), lit);',
-            '  c += vec3(0.30, 0.55, 0.66) * rim * (0.35 + 0.65 * lit);',
-            '  float edge = 0.86 + 0.035 * sin(atan(vO.x, vO.z) * 5.0) + 0.02 * sin(atan(vO.x, vO.z) * 13.0);',
-            '  c = mix(c, vec3(0.62, 0.79, 0.86) * (0.45 + 0.6 * lit), smoothstep(edge, edge + 0.05, vO.y) * 0.85);',
-            '  gl_FragColor = vec4(c, uOpacity);',
-            '}'
-          ].join('\n')
-        }) : new THREE.MeshBasicMaterial({ color: 0x03111b, transparent: true, opacity: 0 })
+        festive ? createIceMaterial(THREE, maskImg)
+          : new THREE.MeshBasicMaterial({ color: 0x03111b, transparent: true, opacity: 0 })
       );
       core.renderOrder = -1;
       core.visible = false;
@@ -1139,7 +1069,7 @@ import { SKATERS, drawSkater, glide } from './skater';
             map: dtex, color: festive ? GOLD : 0xd8fbfc, transparent: true,
             opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending
           }));
-          fl.scale.setScalar(GR * (festive ? 0.044 * (0.35 + 0.65 * fade) : 0.035));
+          fl.scale.setScalar(GR * (festive ? 0.036 * (0.3 + 0.7 * fade) : 0.035));
           group.add(fl);
           self._flights.push({
             s: fl, curve: curve, off: i / MARKERS.length, lag: k * 0.011, dim: fade
@@ -1192,17 +1122,7 @@ import { SKATERS, drawSkater, glide } from './skater';
         this._gold = new THREE.Color(GOLD);
         this._teal = new THREE.Color(0x40c1c7);
 
-        var pines = pineGeometry(THREE, PINES);
-        this._pineMat = new THREE.MeshBasicMaterial({
-          vertexColors: true, transparent: true, opacity: 0
-        });
-        this._pines = new THREE.Mesh(pines.trees, this._pineMat);
-        group.add(this._pines);
-        this._tipMat = new THREE.PointsMaterial({
-          map: dtex, color: GOLD, size: 0.05 * this._worldR, transparent: true,
-          opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending
-        });
-        group.add(new THREE.Points(pines.tips, this._tipMat));
+        this._winter = createWinterGlobe(THREE, scene, group, this._worldR);
 
         /* Bulbs strung along the arcs, in two sets that twinkle in turn. */
         this._bulbs = [0, 1].map(function (set) {
@@ -1221,44 +1141,12 @@ import { SKATERS, drawSkater, glide } from './skater';
           bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3));
           bg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3));
           var bm = new THREE.PointsMaterial({
-            map: dtex, vertexColors: true, size: 0.042 * self._worldR,
+            map: dtex, vertexColors: true, size: 0.034 * self._worldR,
             transparent: true, opacity: 0, depthWrite: false,
             blending: THREE.AdditiveBlending
           });
           group.add(new THREE.Points(bg, bm));
           return bm;
-        });
-
-        /* Skaters on the rim. In the scene, not the group: they keep to the
-           silhouette's upper edge while the world turns beneath them. */
-        this._skaters = SKATERS.map(function (look, si) {
-          var cv = document.createElement('canvas');
-          cv.width = cv.height = 192;
-          var tex = new THREE.CanvasTexture(cv);
-          tex.colorSpace = THREE.SRGBColorSpace;
-          var sp = new THREE.Sprite(new THREE.SpriteMaterial({
-            map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false
-          }));
-          sp.center.set(0.5, 0.08);
-          sp.scale.setScalar(self._worldR * (si ? 0.2 : 0.255));
-          sp.renderOrder = 4;
-          scene.add(sp);
-          var tc = [], TN = 48;
-          for (var q = 0; q < TN; q++) {
-            var fd = Math.pow(1 - q / (TN - 1), 1.6);
-            tc.push(0.85 * fd, 0.96 * fd, fd);
-          }
-          var tg = new THREE.BufferGeometry();
-          tg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TN * 3), 3));
-          tg.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3));
-          var trail = new THREE.Line(tg, new THREE.LineBasicMaterial({
-            vertexColors: true, transparent: true, opacity: 0, depthTest: false,
-            depthWrite: false, blending: THREE.AdditiveBlending
-          }));
-          trail.frustumCulled = false;
-          trail.renderOrder = 3;
-          scene.add(trail);
-          return { look: look, ctx: cv.getContext('2d'), tex: tex, sprite: sp, trail: trail, n: TN, lag: si * 0.8 };
         });
 
         this._snow = snowPoints(THREE, coarse ? 44 : 170, renderer.getPixelRatio());
@@ -1397,45 +1285,10 @@ import { SKATERS, drawSkater, glide } from './skater';
       this._core.visible = g > 0.02;
       if (this._core.material.uniforms) this._core.material.uniforms.uOpacity.value = g;
       else this._core.material.opacity = g;
-      this._landMat.opacity = (this._star ? 0.8 : 0.62) * g;
+      this._landMat.opacity = (this._star ? 0.26 : 0.62) * g;
       this._ethMat.opacity = 0.95 * g;
       for (var i = 0; i < this._lineMats.length; i++) {
         this._lineMats[i].uniforms.uGate.value = g;
-      }
-    }
-
-    /* The rim is where sight lines graze the sphere, a little outside its
-       radius in perspective. Angles run counter-clockwise from the right;
-       the run stays on the upper arc, clear of the copy beside the globe. */
-    _skate(t, g) {
-      var D = this._camera.position.z, R = this._worldR;
-      var rim = R * D / Math.sqrt(D * D - R * R) * 1.004;
-      var gx = this._group.position.x, gy = this._group.position.y;
-      var angleAt = function (time) { return 1.85 - 1.02 * glide(time, 21).x; };
-      for (var i = 0; i < this._skaters.length; i++) {
-        var s = this._skaters[i], on = g > 0.02;
-        s.sprite.visible = s.trail.visible = on;
-        if (!on) continue;
-        var time = t - s.lag, pose = glide(time, 21), a = angleAt(time);
-        s.sprite.position.set(gx + rim * Math.cos(a), gy + rim * Math.sin(a), 0);
-        s.sprite.material.rotation = a - Math.PI / 2;
-        s.sprite.material.opacity = g;
-
-        var c = s.ctx, S = c.canvas.width;
-        c.clearRect(0, 0, S, S);
-        c.save();
-        c.translate(S / 2, S * 0.92);
-        drawSkater(c, S * 0.84, s.look, time * 3.1, pose);
-        c.restore();
-        s.tex.needsUpdate = true;
-
-        var tp = s.trail.geometry.attributes.position;
-        for (var k = 0; k < s.n; k++) {
-          var b = angleAt(time - k * 0.05);
-          tp.setXYZ(k, gx + rim * Math.cos(b), gy + rim * Math.sin(b), 0);
-        }
-        tp.needsUpdate = true;
-        s.trail.material.opacity = 0.9 * g;
       }
     }
 
@@ -1539,12 +1392,9 @@ import { SKATERS, drawSkater, glide } from './skater';
           this._star.material.opacity = (0.7 + 0.3 * glim) * facing * g;
           this._star.scale.setScalar(GR * (0.4 + 0.07 * glim));
 
-          this._pines.visible = g > 0.02;
-          this._pineMat.opacity = g;
-          this._tipMat.opacity = (0.6 + 0.4 * glim) * g;
           this._bulbs[0].opacity = (0.6 + 0.4 * Math.sin(t * 1.6)) * g;
           this._bulbs[1].opacity = (0.6 - 0.4 * Math.sin(t * 1.6)) * g;
-          this._skate(t, g);
+          this._winter.update(t, g);
 
           /* Full at rest, thinner beside the globe's copy, gone by release. */
           this._snow.material.uniforms.uTime.value = this._elapsed;
