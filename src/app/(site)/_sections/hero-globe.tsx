@@ -79,13 +79,12 @@ export function HeroGlobe() {
         <div className="pointer-events-none absolute inset-0 z-[3]">
           <div
             data-hero-desc
-            className="pointer-events-auto absolute flex flex-col items-start gap-4"
+            className="pointer-events-auto absolute flex flex-col items-start gap-4 short:gap-2"
           >
             <MonoLabel className="text-accent-bright">Global delivery</MonoLabel>
             <h2
-              className="font-display font-semibold text-on-dark-strong"
+              className="font-display text-[clamp(26px,3vw,44px)] font-semibold text-on-dark-strong short:text-[clamp(18px,2.8vw,24px)]"
               style={{
-                fontSize: 'clamp(26px, 3vw, 44px)',
                 lineHeight: 1.12,
                 letterSpacing: '-0.01em',
                 textShadow: '0 2px 26px rgba(2,15,24,.85)',
@@ -94,9 +93,8 @@ export function HeroGlobe() {
               Rooted in Ethiopia. Connected to the world.
             </h2>
             <p
-              className="text-body text-on-dark max-md:text-body-sm"
+              className="max-w-[46ch] text-body text-on-dark max-md:text-body-sm short:max-w-none short:text-[clamp(13px,1.7vw,15px)] short:leading-[1.4]"
               style={{
-                maxWidth: '46ch',
                 textShadow: '0 1px 18px rgba(2,15,24,.8)',
               }}
             >
@@ -106,17 +104,17 @@ export function HeroGlobe() {
               talent who join your team. Vetted to global standards, working
               your hours, accountable through one firm.
             </p>
-            <div className="mt-2 flex flex-wrap gap-3 max-md:w-full max-md:gap-2 max-md:text-[14px]">
+            <div className="mt-2 flex flex-wrap gap-3 max-md:w-full max-md:gap-2 max-md:text-[14px] short:mt-0 short:gap-2 short:text-[14px]">
               <Link
                 href="/contact"
-                className="inline-flex h-12 items-center rounded-md px-7 font-semibold max-md:flex-auto max-md:justify-center max-md:px-2 no-underline transition-opacity hover:opacity-85"
+                className="inline-flex h-12 items-center rounded-md px-7 font-semibold short:h-10 short:px-4 max-md:flex-auto max-md:justify-center max-md:px-2 no-underline transition-opacity hover:opacity-85"
                 style={{ background: '#40c1c7', color: '#03141d' }}
               >
                 Start a project
               </Link>
               <Link
                 href="/work"
-                className="inline-flex h-12 items-center rounded-md border px-6 font-semibold max-md:flex-auto max-md:justify-center max-md:px-2 no-underline backdrop-blur-[3px] transition-colors hover:border-accent"
+                className="inline-flex h-12 items-center rounded-md border px-6 font-semibold short:h-10 short:px-4 max-md:flex-auto max-md:justify-center max-md:px-2 no-underline backdrop-blur-[3px] transition-colors hover:border-accent"
                 style={{
                   borderColor: 'rgba(64,193,199,.45)',
                   color: '#cfeef0',
@@ -133,27 +131,27 @@ export function HeroGlobe() {
             phone slide's handle: the driver measures this block's
             overhang and CSS translates it. Both wrappers need `min-h-0`:
             without it they grow to fit the copy and the overhang reads 0. */}
-        <Container className="relative z-[4] flex min-h-0 flex-1 flex-col pb-12 pt-[clamp(104px,13vh,168px)]">
+        <Container className="relative z-[4] flex min-h-0 flex-1 flex-col pb-12 pt-[clamp(104px,13vh,168px)] short:pb-4 short:pt-[76px]">
           <div data-hero-copy className="flex min-h-0 flex-1 flex-col">
           <div
             data-hero-head
-            className="flex flex-1 flex-col items-center justify-center gap-5 text-center"
+            className="flex flex-1 flex-col items-center justify-center gap-5 text-center short:gap-3"
           >
             {/* Leadership-approved hero copy (2026-08 comment round). The
                 eyebrow is deliberately larger than the MonoLabel default. */}
-            <MonoLabel className="text-[15px] tracking-[0.18em] text-accent-bright md:text-[17px]">
+            <MonoLabel className="text-[15px] tracking-[0.18em] text-accent-bright md:text-[17px] short:text-[13px]">
               ዛሬ · &ldquo;ZARE&rdquo; MEANS TODAY
             </MonoLabel>
 
             <h1
-              className="max-w-[16em] font-display text-display-1 text-on-dark-strong"
+              className="max-w-[16em] font-display text-display-1 text-on-dark-strong short:text-[32px]"
               style={{ textShadow: '0 2px 30px rgba(2,15,24,.8)' }}
             >
               AI without people fails. Teams without AI fall behind.
             </h1>
 
             <p
-              className="max-w-[40em] text-body text-on-dark"
+              className="max-w-[40em] text-body text-on-dark short:text-body-sm"
               style={{ textShadow: '0 1px 18px rgba(2,15,24,.8)' }}
             >
               We bring the two together: AI systems and automations built for
@@ -175,7 +173,7 @@ export function HeroGlobe() {
 
           {/* State 1. The cards part outward in X and clear the frame —
               see hero.tsx for the rationale. */}
-          <div data-hero-cards className="mt-8 flex flex-col items-center gap-5">
+          <div data-hero-cards className="mt-8 flex flex-col items-center gap-5 short:gap-3">
             <div className="relative grid w-full gap-4 sm:grid-cols-2 lg:max-w-4xl">
               <HeroSkaters />
               {/* The cards route to their homepage SECTIONS (01 and 02) —

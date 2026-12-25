@@ -18,6 +18,11 @@
    dark theme here, so keep it bound to a class that is never applied. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* A phone on its side: wide enough for tablet columns, but under 500px tall.
+   Width breakpoints cannot see it. The same query is repeated in the plain
+   CSS below and as SHORT_LANDSCAPE in globe-hero-canvas.tsx. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px));
+
 @theme {
   --breakpoint-xl2: 1920px;
 
@@ -222,6 +227,18 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+  }
+}
+
+/* Phone landscape: the bar and the band padding are sized for tall screens
+   and would take half of this one. Every page inherits these. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) {
+  :root {
+    --spacing-header-h: 56px;
+    --spacing-header-h-md: 56px;
+    --spacing-section: 56px;
+    --spacing-section-compact: 48px;
+    --spacing-section-mobile: 56px;
   }
 }
 
@@ -811,7 +828,8 @@ html {
 
    `translate` only, never `transform`, on these elements — see the
    Lightning CSS note on [data-hero-msg]. */
-@media (max-width: 767px) {
+@media (max-width: 767px),
+  (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) {
   [data-hero-scroll][data-scroll-ready='true'] [data-hero-copy] {
     translate: 0 calc(var(--hero-slide, 0) * -1 * var(--hero-overflow, 0px));
   }
@@ -1103,6 +1121,28 @@ zare-globe-write .globe-label.on {
       rgba(2, 15, 24, 0.94) 60%,
       rgba(2, 15, 24, 0.8)
     );
+  }
+}
+
+/* Phone landscape: globe left, copy right, both centred in the space under the
+   header. No scrim, because the copy no longer sits over the globe. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) {
+  [data-hero-scroll] [data-hero-desc],
+  [data-season='christmas'] [data-hero-scroll] [data-hero-desc] {
+    left: 45%;
+    right: clamp(20px, 5vw, 56px);
+    top: calc(50% + var(--spacing-header-h) / 2);
+    bottom: auto;
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    transform: translate(28px, -50%);
+  }
+
+  [data-hero-scroll] [data-hero-desc].is-in,
+  [data-season='christmas'] [data-hero-scroll] [data-hero-desc].is-in {
+    transform: translate(0, -50%);
   }
 }
 
