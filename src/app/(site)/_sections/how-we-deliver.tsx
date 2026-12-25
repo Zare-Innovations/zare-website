@@ -238,7 +238,7 @@ export function HowWeDeliver() {
         {/* The grid is the design; below md it gives way to the vertical
             sequence above rather than scrolling sideways. */}
         <div className="mt-12 hidden overflow-x-auto md:block">
-          <div className="min-w-[860px]">
+          <div className="min-w-[860px] short:min-w-0">
             <div className="grid grid-cols-[128px_repeat(4,minmax(0,1fr))]">
               {/* phase headers */}
               <div />
