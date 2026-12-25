@@ -259,7 +259,7 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
           {/* Sized against the bar's fixed height (64/72px): the lockup
               takes the headroom without moving it. */}
           <Link href="/" className="relative text-on-dark-strong no-underline">
-            <ZareLogo className="h-10 w-auto md:h-11" />
+            <ZareLogo className="h-10 w-auto md:h-11 short:h-9" />
             <SantaHat />
           </Link>
 
@@ -478,7 +478,7 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
             onClick={() => setMenuOpen((o) => !o)}
             aria-expanded={menuOpen}
             aria-controls="site-menu"
-            className="ml-auto grid h-12 w-12 place-items-center rounded-md border border-[var(--rule-color)] lg:hidden"
+            className="ml-auto grid h-12 w-12 place-items-center rounded-md border border-[var(--rule-color)] lg:hidden short:h-11"
           >
             <span className="sr-only">{menuOpen ? 'Close menu' : 'Open menu'}</span>
             <span aria-hidden="true" className="grid gap-[5px]">
@@ -516,7 +516,7 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
           tabIndex={-1}
           aria-label="Mobile"
           data-tone="ink"
-          className="menu-enter fixed inset-0 z-40 flex flex-col overflow-y-auto bg-surface-ink px-gutter-mobile pb-10 pt-[calc(var(--spacing-header-h)+16px)] outline-none lg:hidden"
+          className="menu-enter fixed inset-0 z-40 flex flex-col overflow-y-auto bg-surface-ink px-gutter-mobile pb-10 pt-[calc(var(--spacing-header-h)+16px)] outline-none lg:hidden short:pb-4 short:pt-[calc(var(--spacing-header-h)+8px)] short:md:px-gutter"
         >
           <div className="my-auto flex flex-col gap-1">
             {navGroups.map((g) => {
@@ -609,7 +609,7 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
 
             {/* The same pair as the desktop bar, stacked and full width:
                 the outlined call first, the filled ask closing. */}
-            <div className="mt-8 flex flex-col gap-3">
+            <div className="mt-8 flex flex-col gap-3 short:mt-4 short:flex-row short:*:flex-1">
               <a
                 href={NAV_CALL.href}
                 target="_blank"

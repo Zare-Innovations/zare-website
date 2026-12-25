@@ -582,9 +582,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
          breathing room, or a portrait phone crops half the Earth. The
          `scale` attribute is the ceiling, never exceeded. */
       var hvH0 = Math.tan(camera.fov * Math.PI / 360) * camera.position.z;
-      var fitSc = Math.min(hvH0 * (vw / vh), hvH0) * 0.92 / GR;
-      var attrSc = parseFloat(this.getAttribute('scale') || '1') || 1;
-      group.scale.setScalar(Math.min(attrSc, fitSc));
+      group.scale.setScalar(this._fitScale(vw, vh, hvH0));
       scene.add(group);
       this._group = group;
       this._worldR = GR * group.scale.x;
@@ -1250,31 +1248,53 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       this._group.position.y = 0;
     }
 
-    /* Phones: the copy card covers the lower screen, so the globe is seated
-       with its equator on the card's top edge. `top` and `bottom` are the
-       clear band between header and card, in px; null puts it back. The
-       globe never rises under the header: where the band is shorter than
-       half the globe, the card covers a little more of it. */
-    setSeat(top, bottom) {
-      this._seat = top === null ? null : { top: top, bottom: bottom };
-      this._applyLift();
+    _fitScale(w, h, halfH) {
+      var attr = parseFloat(this.getAttribute('scale') || '1') || 1;
+      return Math.min(attr, Math.min(halfH * (w / h), halfH) * 0.92 / GR);
     }
 
-    /* The lift shifts the camera's view, not the group: the bake depends on
-       where the group sits. It rides the reveal, so the write stays centred. */
-    _applyLift() {
+    /* Phones: the copy takes part of the screen, so the globe is seated in
+       the clear box that is left, in px. null puts it back.
+       Portrait (no `right`): the box is the band between header and card, and
+       the globe's equator sits on the card's top edge. It never rises under
+       the header: where the band is shorter than half the globe, the card
+       covers a little more of it.
+       Landscape (`right` given): the whole globe, centred and shrunk to fit. */
+    setSeat(box) {
+      this._seat = box;
+      this._applySeat();
+    }
+
+    /* Moves the camera's view, not the group: the bake depends on where the
+       group sits. It rides the reveal, so the write stays centred.
+       The globe is sized once, at boot; `base` refits it when a phone is
+       turned, and is 1 until then. */
+    _applySeat() {
       if (!this._camera || !this._group) return;
-      var w = this.clientWidth || 1, h = this.clientHeight || 1, lift = 0;
-      if (this._seat) {
-        var halfViewH = Math.tan(this._camera.fov * Math.PI / 360) *
-          this._camera.position.z;
-        var r = this._worldR / halfViewH * (h / 2);
-        var centre = Math.max(this._seat.bottom, this._seat.top + r * 1.12);
-        var g = this._gate || 0;
-        lift = Math.max(0, h / 2 - centre) * g * g * (3 - 2 * g);
+      var cam = this._camera, seat = this._seat;
+      var w = this.clientWidth || 1, h = this.clientHeight || 1;
+      var g = this._gate || 0, e = g * g * (3 - 2 * g);
+      var dx = 0, dy = 0, base = 1, zoom = 1;
+      if (seat) {
+        var halfH = Math.tan(cam.fov * Math.PI / 360) * cam.position.z;
+        var pxPerUnit = h / 2 / halfH;
+        base = zoom = this._fitScale(w, h, halfH) / this._group.scale.x;
+        var r = this._worldR * pxPerUnit * 1.12; /* room for trees and skaters */
+        if (seat.right) {
+          zoom = Math.min((seat.bottom - seat.top) / 2 / r, seat.right / 2 / r);
+          dx = (w / 2 + this._group.position.x * pxPerUnit * zoom - seat.right / 2) * e;
+          dy = (h / 2 - (seat.top + seat.bottom) / 2) * e;
+        } else {
+          dx = this._group.position.x * pxPerUnit * zoom;
+          dy = Math.max(0, h / 2 - Math.max(seat.bottom, seat.top + r * zoom)) * e;
+        }
       }
-      if (lift) this._camera.setViewOffset(w, h, 0, lift, w, h);
-      else if (this._camera.view) this._camera.clearViewOffset();
+      cam.zoom = base + (zoom - base) * e;
+      if (dx || dy) cam.setViewOffset(w, h, dx, dy, w, h);
+      else {
+        if (cam.view) cam.clearViewOffset();
+        cam.updateProjectionMatrix();
+      }
     }
 
     _resize() {
@@ -1283,7 +1303,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       this._renderer.setSize(w, h, false);
       this._camera.aspect = w / h;
       this._camera.updateProjectionMatrix();
-      this._applyLift();
+      this._applySeat();
       if (this._static) this._renderOnce();
     }
 
@@ -1310,7 +1330,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
        globe fades in as the particle sphere lifts off around it. */
     _applyGate(g) {
       this._gate = g;
-      if (this._seat) this._applyLift();
+      if (this._seat) this._applySeat();
       this._core.visible = g > 0.02;
       if (this._core.material.uniforms) this._core.material.uniforms.uOpacity.value = g;
       else this._core.material.opacity = g;

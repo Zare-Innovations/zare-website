@@ -76,7 +76,7 @@ export function HeroSkaters() {
       };
 
       const draw = (seconds: number) => {
-        const tall = width < 560 ? 29 : 58;
+        const tall = width < 560 || window.innerHeight <= 500 ? 29 : 58;
         const reach = width / 2 - tall * 0.7;
         pair.forEach(({ skater, shadow }, i) => {
           const t = seconds - i * FOLLOW;
