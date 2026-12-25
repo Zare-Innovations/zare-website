@@ -504,7 +504,7 @@ export function BattleChart({ battle }: { battle: PodBattle }) {
         tabIndex={0}
         className={cn(panelSurface, 'mt-14 overflow-x-auto')}
       >
-        <table className="w-full min-w-[840px] border-collapse text-left">
+        <table className="w-full min-w-[840px] short:min-w-[680px] border-collapse text-left">
           <thead>
             <tr>
               <th scope="col" className="w-[20%] border-b border-[var(--rule-color)] px-5 py-5">

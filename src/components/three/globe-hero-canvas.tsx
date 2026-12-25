@@ -9,7 +9,7 @@ type GlobeElement = HTMLElement & {
   setFormProgress?: (p: number) => void;
   setReveal?: (r: number) => void;
   setHandoff?: (t: number) => void;
-  setSeat?: (top: number | null, bottom: number) => void;
+  setSeat?: (box: { top: number; bottom: number; right?: number } | null) => void;
   setScrollDriven?: (on: boolean) => void;
 };
 
@@ -76,6 +76,10 @@ const DESC_AT = 0.4;
    tucks to the bottom over its own scrim in CSS), the hand-off — is the
    desktop narrative unchanged. */
 const NARROW_MAX = 768;
+/** A phone on its side. Same query as the `short` variant in globals.css.
+ *  It takes the phone narrative too: the copy is taller than the screen. */
+const SHORT_LANDSCAPE =
+  '(orientation: landscape) and (max-height: 500px) and (max-width: 1023px)';
 const SLIDE: readonly [number, number] = [0.04, 0.18];
 const COPY_EXIT: readonly [number, number] = [0.18, 0.32];
 
@@ -227,16 +231,20 @@ export function GlobeHeroCanvas({
       // Re-read on every measure (so resize flips modes live) — the phone
       // narrative needs to know how far the copy stack overhangs the
       // pinned viewport. Zero on a viewport tall enough to hold it.
-      narrow = window.innerWidth < NARROW_MAX;
+      const short = window.matchMedia(SHORT_LANDSCAPE).matches;
+      narrow = short || window.innerWidth < NARROW_MAX;
       const overflow =
         narrow && copy ? Math.max(0, copy.scrollHeight - copy.clientHeight) : 0;
       host.style.setProperty('--hero-overflow', `${Math.round(overflow)}px`);
-      // The desc card covers the lower screen on phones: seat the globe in
-      // the clear band above it. offsetTop ignores the entrance transform.
-      if (narrow && desc) {
-        el.setSeat?.(document.querySelector('header')?.offsetHeight ?? 0, desc.offsetTop);
+      // Seat the globe in the space the desc block leaves clear: above it in
+      // portrait, left of it in landscape. offset* ignores its transform.
+      const header = document.querySelector('header')?.offsetHeight ?? 0;
+      if (short && desc) {
+        el.setSeat?.({ top: header, bottom: window.innerHeight, right: desc.offsetLeft });
+      } else if (narrow && desc) {
+        el.setSeat?.({ top: header, bottom: desc.offsetTop });
       } else {
-        el.setSeat?.(null, 0);
+        el.setSeat?.(null);
       }
     };
     const readScroll = () => clamp01((window.scrollY - top) / range);
