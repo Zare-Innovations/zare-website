@@ -1035,10 +1035,14 @@ html {
 [data-hero-scroll]:has(zare-globe-write)[data-hero-state='4'] section,
 [data-hero-scroll]:has(zare-globe-write)[data-hero-state='5'] section {
   cursor: grab;
+  /* Sideways swipes turn the globe; vertical ones still scroll the page. */
+  touch-action: pan-y pinch-zoom;
 }
 
 [data-hero-scroll] section.globe-dragging {
   cursor: grabbing;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Addis Ababa hover label, appended inside <zare-globe-write>. */

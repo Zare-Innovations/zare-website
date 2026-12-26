@@ -1163,10 +1163,12 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
          (see mark.js) — the section is the ancestor that actually receives
          events. Both are gated on the formed globe, and pointerdowns that
          start on a link, a button or the descriptive block are left
-         alone, so its CTAs stay clickable and its text selectable. */
+         alone, so its CTAs stay clickable and its text selectable.
+         Touch drags too: `touch-action` in globals.css keeps vertical
+         swipes for scrolling, which cancels the drag here. */
       var evHost = this.closest('section') || document.body;
       this._evHost = evHost;
-      if (!coarse && !reduced) {
+      if (!reduced) {
         var label = document.createElement('div');
         label.className = 'globe-label';
         label.textContent = 'ADDIS ABABA · ETHIOPIA';
@@ -1176,7 +1178,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         evHost.addEventListener('pointerdown', function (e) {
           if (self._gate < 0.5) return;
           if (e.target && e.target.closest && e.target.closest('a,button,[data-hero-desc]')) return;
-          if (e.pointerType === 'touch') return;
+          if (!e.isPrimary) return;
           self._dragging = true;
           self._dragX = e.clientX;
           evHost.classList.add('globe-dragging');
