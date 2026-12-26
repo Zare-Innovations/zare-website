@@ -79,7 +79,7 @@ export function HeroGlobe() {
         <div className="pointer-events-none absolute inset-0 z-[3]">
           <div
             data-hero-desc
-            className="pointer-events-auto absolute flex flex-col items-start gap-4 short:gap-2"
+            className="pointer-events-auto absolute flex cursor-auto flex-col items-start gap-4 short:gap-2"
           >
             <MonoLabel className="text-accent-bright">Global delivery</MonoLabel>
             <h2
@@ -130,12 +130,14 @@ export function HeroGlobe() {
             hero.tsx for the full rationale. `data-hero-copy` is the
             phone slide's handle: the driver measures this block's
             overhang and CSS translates it. Both wrappers need `min-h-0`:
-            without it they grow to fit the copy and the overhang reads 0. */}
-        <Container className="relative z-[4] flex min-h-0 flex-1 flex-col pb-12 pt-[clamp(104px,13vh,168px)] short:pb-4 short:pt-[76px]">
+            without it they grow to fit the copy and the overhang reads 0.
+            The wrappers outlive their copy and cover the descriptive block,
+            so they let the pointer through; only the copy takes it. */}
+        <Container className="pointer-events-none relative z-[4] flex min-h-0 flex-1 flex-col pb-12 pt-[clamp(104px,13vh,168px)] short:pb-4 short:pt-[76px]">
           <div data-hero-copy className="flex min-h-0 flex-1 flex-col">
           <div
             data-hero-head
-            className="flex flex-1 flex-col items-center justify-center gap-5 text-center short:gap-3"
+            className="pointer-events-auto flex flex-1 flex-col items-center justify-center gap-5 text-center short:gap-3"
           >
             {/* Leadership-approved hero copy (2026-08 comment round). The
                 eyebrow is deliberately larger than the MonoLabel default. */}
@@ -173,7 +175,7 @@ export function HeroGlobe() {
 
           {/* State 1. The cards part outward in X and clear the frame —
               see hero.tsx for the rationale. */}
-          <div data-hero-cards className="mt-8 flex flex-col items-center gap-5 short:gap-3">
+          <div data-hero-cards className="pointer-events-auto mt-8 flex flex-col items-center gap-5 short:gap-3">
             <div className="relative grid w-full gap-4 sm:grid-cols-2 lg:max-w-4xl">
               <HeroSkaters />
               {/* The cards route to their homepage SECTIONS (01 and 02) —

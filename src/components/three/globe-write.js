@@ -1162,8 +1162,8 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
          The element itself is pointer-events-none inside a none wrapper
          (see mark.js) — the section is the ancestor that actually receives
          events. Both are gated on the formed globe, and pointerdowns that
-         start on a link or button are left alone, so the descriptive
-         block's CTAs stay clickable. */
+         start on a link, a button or the descriptive block are left
+         alone, so its CTAs stay clickable and its text selectable. */
       var evHost = this.closest('section') || document.body;
       this._evHost = evHost;
       if (!coarse && !reduced) {
@@ -1175,7 +1175,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
 
         evHost.addEventListener('pointerdown', function (e) {
           if (self._gate < 0.5) return;
-          if (e.target && e.target.closest && e.target.closest('a,button')) return;
+          if (e.target && e.target.closest && e.target.closest('a,button,[data-hero-desc]')) return;
           if (e.pointerType === 'touch') return;
           self._dragging = true;
           self._dragX = e.clientX;
