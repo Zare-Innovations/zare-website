@@ -791,5 +791,5 @@ export function createNewYearGlobe(
     }
   };
 
-  return { update, sendTo, salute: () => salute(1) };
+  return { update, sendTo, salute: (count = 1) => salute(count) };
 }

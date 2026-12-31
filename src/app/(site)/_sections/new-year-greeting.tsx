@@ -1,18 +1,33 @@
 'use client';
 
+import { useSecondsToNewYear } from '@/components/motion/use-midnight';
 import { useSeason } from '@/components/motion/use-season';
-import { newYearGreeting } from '@/content/season';
+import { MonoLabel } from '@/components/typography/mono-label';
+import { newYearCountdown, newYearGreeting } from '@/content/season';
+
+const DAY = 24 * 60 * 60;
+const two = (n: number) => String(Math.floor(n)).padStart(2, '0');
 
 /**
- * The line under the year the particles write on the sphere. globe-write.js
- * places it (--year-x, --year-foot) and fades it with the year (--hero-year), so without the
- * engine it never shows.
+ * The lines under the year the particles write on the sphere: the greeting,
+ * and through the year's last day the time left, on the visitor's clock.
+ * globe-write.js places them (--year-x, --year-foot) and fades them with the
+ * year (--hero-year), so without the engine they never show.
  */
 export function NewYearGreeting() {
-  if (useSeason() !== 'new-year') return null;
+  const on = useSeason() === 'new-year';
+  const left = useSecondsToNewYear();
+  if (!on) return null;
   return (
-    <p className="new-year-greeting font-display text-[clamp(18px,2vw,30px)] font-semibold text-on-dark-strong short:text-[15px]">
-      {newYearGreeting}
-    </p>
+    <div className="new-year-greeting">
+      <p className="font-display text-[clamp(18px,2vw,30px)] font-semibold text-on-dark-strong short:text-[15px]">
+        {newYearGreeting}
+      </p>
+      {left !== null && left > 0 && left <= DAY && (
+        <MonoLabel as="p" className="mt-1.5 text-candle short:mt-0.5">
+          {newYearCountdown} {two(left / 3600)}:{two((left / 60) % 60)}:{two(left % 60)}
+        </MonoLabel>
+      )}
+    </div>
   );
 }
