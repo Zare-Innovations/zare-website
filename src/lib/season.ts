@@ -15,12 +15,20 @@ export type Season = 'christmas' | 'new-year';
  */
 const ADDIS_OFFSET_MS = 3 * 60 * 60 * 1000;
 
+const inAddis = (now: Date) => new Date(now.getTime() + ADDIS_OFFSET_MS);
+
 export function currentSeason(now: Date = new Date()): Season | null {
-  const addis = new Date(now.getTime() + ADDIS_OFFSET_MS);
+  const addis = inAddis(now);
   const month = addis.getUTCMonth();
   const day = addis.getUTCDate();
   if (month === 11) return day <= 26 ? 'christmas' : 'new-year';
   return month === 0 && day <= 5 ? 'new-year' : null;
+}
+
+/** The year being welcomed: the next one until midnight, then this one. */
+export function incomingYear(now: Date = new Date()): number {
+  const addis = inAddis(now);
+  return addis.getUTCFullYear() + (addis.getUTCMonth() === 11 ? 1 : 0);
 }
 
 export function isChristmasSeason(now?: Date): boolean {
