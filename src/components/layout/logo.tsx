@@ -1,5 +1,9 @@
 import { cn } from '@/lib/utils';
 
+/** The Z of the mark, in the lockup's own units. */
+export const Z_PATH =
+  'm694.72,347.36l-371.04,599.98h-189.47l299.99-497.36L0,686.82v-371.04L189.47,0h189.47l-244.73,426.3,457.88-244.73c9.4-4.97,15-5.76,23.68,0l78.95,55.26v110.52Z';
+
 /**
  * The Zare Innovations lockup, inlined from public/zare-innovations-logo.svg.
  *
@@ -27,7 +31,7 @@ export function ZareLogo({ className }: { className?: string }) {
       <rect width="694.72" height="947.34" fill="#0c293a" />
       <path
         fill="var(--color-accent, #41c1c7)"
-        d="m694.72,347.36l-371.04,599.98h-189.47l299.99-497.36L0,686.82v-371.04L189.47,0h189.47l-244.73,426.3,457.88-244.73c9.4-4.97,15-5.76,23.68,0l78.95,55.26v110.52Z"
+        d={Z_PATH}
       />
 
       {/* "zare" — takes the text colour of wherever the logo sits. The
