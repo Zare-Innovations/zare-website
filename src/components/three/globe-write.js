@@ -1284,8 +1284,11 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       if (year) {
         this._newYear = createNewYearGlobe(THREE, scene, group, camera, this._worldR, {
           coarse: coarse, pixelRatio: renderer.getPixelRatio(),
-          logo: function () { return self._logoBox(); }
+          logo: function () { return self._logoBox(); },
+          arcs: this._flights.map(function (f) { return f.curve; })
         });
+        /* Its rockets fly the arcs in place of the plain lights. */
+        this._flights.forEach(function (f) { f.s.visible = false; });
         /* A pointer on the logo sends one up. */
         var pad = document.querySelector('header a[href="/"]');
         if (pad) {
