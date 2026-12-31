@@ -1,12 +1,13 @@
 import type * as Three from 'three';
 
 /**
- * The New Year dress of the hero: rockets from the logo, the year the particle
- * field writes on scroll, and, on the revealed globe, midnight travelling west
- * with cities lighting up behind it and a volley when it reaches Addis Ababa.
- * Fireworks answer something (arriving, the year forming, midnight at home, a
- * pointer on the logo); they never run as wallpaper. globe-write.js owns the
- * scene and calls `update` once a frame.
+ * The New Year dress of the hero: rockets from the logo; the year, which the
+ * particle field writes on the sphere as it builds it, and which lifts off as
+ * the globe arrives; and on that globe, midnight travelling west with cities
+ * lighting up behind it and a volley when it reaches Addis Ababa. Fireworks
+ * answer something (arriving, the year closing, midnight at home, a pointer on
+ * the logo); they never run as wallpaper. globe-write.js owns the scene and
+ * calls `update` once a frame.
  */
 
 type THREE = typeof Three;
@@ -16,18 +17,12 @@ const TAU = Math.PI * 2;
 const RAD = Math.PI / 180;
 const ADDIS = [9.02, 38.75] as const;
 
-/** The year on the formation clock: it starts as the copy lifts, stands while
- *  the frame is clear, and is gone before the globe closes. */
-const WRITE = { from: 0.08, full: 0.42, until: 0.6, gone: 0.86 };
-
 const clamp01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n);
 
-/** How gathered the year is, 0 to 1. Scroll alone drives it, so it reverses. */
-export function yearAt(form: number) {
-  return Math.min(
-    clamp01((form - WRITE.from) / (WRITE.full - WRITE.from)),
-    clamp01((WRITE.gone - form) / (WRITE.gone - WRITE.until)),
-  );
+/** How far the year stands closed on the sphere, 0 to 1: it closes with the
+ *  write and goes as the globe is revealed. Scroll alone drives it. */
+export function yearAt(form: number, reveal: number) {
+  return Math.min(clamp01((form - 0.86) / 0.13), clamp01(1 - reveal * 3));
 }
 
 /** Seats a point of the frame (ndc) in view space at distance d. The third
@@ -40,8 +35,9 @@ export const GLSL_SEAT =
 /**
  * Seats `count` grains in the year's digits, as x, y, depth triples. The digits
  * are one unit tall and centred on zero; depth runs from 0, the face, to 1, the
- * back. The face is an even lattice and its edge a traced line, so it is as
- * sharp as type; what is left builds the sides. `aspect` is width / height.
+ * foot. The face is an even lattice and its edge a traced line, so it is as
+ * sharp as type; what is left builds the sides. `aspect` is width / height, and
+ * `near` tells whether a point is in a digit or within a hair of one.
  */
 export function yearPoints(year: string, count: number) {
   const W = 2400;
@@ -85,7 +81,13 @@ export function yearPoints(year: string, count: number) {
     out[n * 3 + 2] = depth;
     n++;
   };
-  if (!area) return { points: out, aspect };
+  const near = (u: number, v: number) => {
+    const px = Math.round(u * tall + (left + right) / 2);
+    const py = Math.round((top + bottom) / 2 - v * tall);
+    const m = Math.round(tall * 0.045);
+    return ink(px, py) || ink(px - m, py) || ink(px + m, py) || ink(px, py - m) || ink(px, py + m);
+  };
+  if (!area) return { points: out, aspect, near };
 
   const pitch = Math.sqrt((area / (count * 0.6)) * 1.1547);
   for (let row = 0, py = top; py <= bottom; row++, py += pitch * 0.866) {
@@ -103,25 +105,23 @@ export function yearPoints(year: string, count: number) {
     const e = Math.floor(Math.random() * rims) * 2;
     put(edge[e], edge[e + 1], Math.random());
   }
-  return { points: out, aspect };
+  return { points: out, aspect, near };
 }
 
 /**
- * How the year answers the pointer: it leans toward it, its grains part around
- * it and close again behind, and a press sends a ripple through them. The
- * shader is stateless, so the wake is a few followers, each slower than the
- * last. Positions are ndc.
+ * How the written sphere answers the pointer: its grains part around it and
+ * close again behind, and a press sends a ripple through them. The shader is
+ * stateless, so the wake is a few followers, each slower than the last.
+ * Positions are ndc.
  */
 export function createYearTouch(T: THREE) {
   const WAKE = 4;
   const at = { x: 0, y: 0 };
   let near = 0; // whether a pointer is over the frame
   const wake = Array.from({ length: WAKE }, () => new T.Vector3());
-  const lean = { x: 0, y: 0 };
   const ripple = { x: 0, y: 0, z: 99 }; // z: seconds since the press
   return {
     wake,
-    lean,
     ripple,
     move(x: number, y: number) {
       // Arriving, the wake starts at the pointer instead of flying to it.
@@ -135,17 +135,13 @@ export function createYearTouch(T: THREE) {
     press(x: number, y: number) {
       Object.assign(ripple, { x, y, z: 0 });
     },
-    step(dt: number, time: number) {
+    step(dt: number) {
       wake.forEach((w, i) => {
         const k = 1 - Math.exp(-dt * (16 / (1 + i * 1.6)));
         w.x += (at.x - w.x) * k;
         w.y += (at.y - w.y) * k;
         w.z += (near * (1 - i * 0.2) - w.z) * (1 - Math.exp(-dt * 5));
       });
-      // Left alone, it still sways a little.
-      const k = 1 - Math.exp(-dt * 4);
-      lean.x += ((near ? at.x * 0.3 : Math.sin(time * 0.5) * 0.1) - lean.x) * k;
-      lean.y += ((near ? -at.y * 0.2 : Math.sin(time * 0.37) * 0.04) - lean.y) * k;
       ripple.z += dt;
     },
   };
@@ -474,7 +470,7 @@ type Frame = {
   /** How far the globe has arrived, and how far the hero has let go. */
   reveal: number;
   leaving: number;
-  /** How gathered the year is. */
+  /** How far the year stands closed on the sphere. */
   year: number;
   /** The globe's own rotation. */
   yaw: number;
@@ -511,10 +507,19 @@ export function createNewYearGlobe(
   const fire = (narrow: boolean) => {
     const box = logo();
     if (!box) return;
-    const [x, y] = MIDDLE[shot % MIDDLE.length];
     seat(a, box.x + box.w * (Math.random() - 0.3) * 0.8, box.y - box.h * 0.5, 5.6);
-    seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
-    front.launch(a, b, narrow ? 0.62 : 1.02, TINTS[shot % TINTS.length]);
+    if (written) {
+      // Around the sphere, clear of the year on its face.
+      const spots = narrow ? UPRIGHT : WIDE;
+      const [x, y] = spots[(shot % (spots.length - 1)) + 1];
+      b.copy(group.position).sub(camera.position);
+      b.x += x * 1.08 * worldR;
+      b.y += y * 1.08 * worldR;
+    } else {
+      const [x, y] = MIDDLE[shot % MIDDLE.length];
+      seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
+    }
+    front.launch(a, b, narrow ? 0.62 : written ? 0.8 : 1.02, TINTS[shot % TINTS.length]);
     shot++;
   };
   /** One from the logo to a point of the frame, for a click on the year. */
