@@ -1,13 +1,11 @@
 import type * as Three from 'three';
 
 /**
- * The New Year dress of the hero: rockets from the logo; the year, which the
- * particle field writes on the sphere as it builds it, and which lifts off as
- * the globe arrives; and on that globe, midnight travelling west with cities
- * lighting up behind it and a volley when it reaches Addis Ababa, while rockets
- * fly the delivery arcs and open where they land. Fireworks answer something
- * (arriving, the year turning, midnight at home, a delivery, a pointer on the
- * logo or the year); they never run as wallpaper. globe-write.js owns the scene and
+ * The New Year dress of the hero: fireworks over the resting copy; the year,
+ * which part of the particle field writes as a ring that hovers and turns round
+ * the globe; and on that globe, midnight travelling west with cities lighting up
+ * behind it and a volley when it reaches Addis Ababa, while rockets fly the
+ * delivery arcs and open where they land. globe-write.js owns the scene and
  * calls `update` once a frame.
  */
 
@@ -19,12 +17,6 @@ const RAD = Math.PI / 180;
 const ADDIS = [9.02, 38.75] as const;
 
 const clamp01 = (n: number) => (n < 0 ? 0 : n > 1 ? 1 : n);
-
-/** How far the year stands closed on the sphere, 0 to 1: it closes with the
- *  write and goes as the globe is revealed. Scroll alone drives it. */
-export function yearAt(form: number, reveal: number) {
-  return Math.min(clamp01((form - 0.86) / 0.13), clamp01(1 - reveal * 3));
-}
 
 /** Seats a point of the frame (ndc) in view space at distance d. The third
  *  column carries the view offset the phone layout gives the camera. */
@@ -39,12 +31,8 @@ export const GLSL_SEAT =
  * foot. The face is an even lattice and its edge a traced line, so it is as
  * sharp as type; what is left builds the sides. `aspect` is width / height, and
  * `near` tells whether a point is in a digit or within a hair of one.
- *
- * Every grain also has a seat in the year before, in `before`: its own where
- * the digit is the same, or one in the digit it is about to replace. `digit`
- * says which digit it is in, and `columns` where each stands.
  */
-export function yearPoints(year: string, count: number) {
+function yearPoints(year: string, count: number) {
   const W = 2400;
   const H = 800;
   const canvas = document.createElement('canvas');
@@ -53,201 +41,125 @@ export function yearPoints(year: string, count: number) {
   const x = canvas.getContext('2d', { willReadFrequently: true })!;
   const sora = getComputedStyle(document.body).getPropertyValue('--font-sora');
   x.font = `600 680px ${sora || 'system-ui'}, sans-serif`;
+  x.textAlign = 'center';
   x.textBaseline = 'middle';
-  const start = (W - x.measureText(year).width) / 2;
-  /** Where digit `i` of `text` begins. */
-  const begins = (text: string, i: number) => start + x.measureText(text.slice(0, i)).width;
+  x.fillText(year, W / 2, H / 2);
+  const data = x.getImageData(0, 0, W, H).data;
+  const ink = (px: number, py: number) =>
+    px >= 0 && py >= 0 && px < W && py < H && data[(py * W + px) * 4 + 3] >= 128;
 
-  const draw = (text: string) => {
-    x.clearRect(0, 0, W, H);
-    x.fillText(text, start, H / 2);
-    const data = x.getImageData(0, 0, W, H).data;
-    return (px: number, py: number) =>
-      px >= 0 && py >= 0 && px < W && py < H && data[(py * W + px) * 4 + 3] >= 128;
-  };
-  type Ink = ReturnType<typeof draw>;
-
-  const survey = (ink: Ink, from: number, to: number) => {
-    const edge: number[] = [];
-    let area = 0, left = W, right = 0, top = H, bottom = 0;
-    for (let py = 0; py < H; py++) {
-      for (let px = Math.max(0, Math.floor(from)); px < Math.min(W, to); px++) {
-        if (!ink(px, py)) continue;
-        area++;
-        left = Math.min(left, px);
-        right = Math.max(right, px);
-        top = Math.min(top, py);
-        bottom = Math.max(bottom, py);
-        if (!ink(px - 1, py) || !ink(px + 1, py) || !ink(px, py - 1) || !ink(px, py + 1)) {
-          edge.push(px, py);
-        }
+  const edge: number[] = [];
+  let area = 0, left = W, right = 0, top = H, bottom = 0;
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      if (!ink(px, py)) continue;
+      area++;
+      left = Math.min(left, px);
+      right = Math.max(right, px);
+      top = Math.min(top, py);
+      bottom = Math.max(bottom, py);
+      if (!ink(px - 1, py) || !ink(px + 1, py) || !ink(px, py - 1) || !ink(px, py + 1)) {
+        edge.push(px, py);
       }
     }
-    return { edge, area, left, right, top, bottom };
+  }
+  const tall = Math.max(1, bottom - top);
+  const aspect = Math.max(1, right - left) / tall;
+  const out = new Float32Array(count * 3);
+  let n = 0;
+  const put = (px: number, py: number, depth: number) => {
+    if (n >= count) return;
+    out[n * 3] = (px - (left + right) / 2) / tall;
+    out[n * 3 + 1] = -(py - (top + bottom) / 2) / tall;
+    out[n * 3 + 2] = depth;
+    n++;
   };
-  /** Up to `many` seats in what was surveyed, in pixels. */
-  const seats = (ink: Ink, s: ReturnType<typeof survey>, many: number) => {
-    const list: [number, number, number][] = [];
-    if (!s.area) return list;
-    const pitch = Math.sqrt((s.area / (many * 0.6)) * 1.1547);
-    for (let row = 0, py = s.top; py <= s.bottom; row++, py += pitch * 0.866) {
-      for (let px = s.left + (row % 2 ? pitch / 2 : 0); px <= s.right; px += pitch) {
-        if (ink(Math.round(px), Math.round(py))) list.push([px, py, 0]);
-      }
-    }
-    const rims = s.edge.length / 2;
-    const traced = Math.round(many * 0.16);
-    for (let i = 0; i < traced; i++) {
-      const e = Math.floor((i / traced) * rims) * 2;
-      list.push([s.edge[e], s.edge[e + 1], 0]);
-    }
-    while (list.length < many) {
-      const e = Math.floor(Math.random() * rims) * 2;
-      list.push([s.edge[e], s.edge[e + 1], Math.random()]);
-    }
-    list.length = many;
-    return list;
-  };
-
-  const ink = draw(year);
-  const all = survey(ink, 0, W);
-  const tall = Math.max(1, all.bottom - all.top);
-  const midX = (all.left + all.right) / 2;
-  const midY = (all.top + all.bottom) / 2;
-  const points = new Float32Array(count * 3);
-  const digit = new Uint8Array(count);
-  const members = Array.from(year, () => [] as number[]);
-  const put = (out: Float32Array, i: number, [px, py, depth]: [number, number, number]) => {
-    out[i * 3] = (px - midX) / tall;
-    out[i * 3 + 1] = -(py - midY) / tall;
-    out[i * 3 + 2] = depth;
-  };
-  const edges = Array.from(year, (_, i) => begins(year, i + 1));
-  seats(ink, all, count).forEach((seat, i) => {
-    put(points, i, seat);
-    digit[i] = Math.max(0, edges.findIndex((end) => seat[0] < end));
-    members[digit[i]].push(i);
-  });
-
-  const before = points.slice();
-  const last = String(Number(year) - 1);
-  const old = draw(last);
-  members.forEach((grains, i) => {
-    if (last.slice(0, i + 1) === year.slice(0, i + 1)) return;
-    const from = survey(old, begins(last, i), begins(last, i + 1));
-    seats(old, from, grains.length).forEach((seat, k) => put(before, grains[k], seat));
-  });
-
   const near = (u: number, v: number) => {
-    const px = Math.round(u * tall + midX);
-    const py = Math.round(midY - v * tall);
+    const px = Math.round(u * tall + (left + right) / 2);
+    const py = Math.round((top + bottom) / 2 - v * tall);
     const m = Math.round(tall * 0.045);
     return ink(px, py) || ink(px - m, py) || ink(px + m, py) || ink(px, py - m) || ink(px, py + m);
   };
-  return {
-    points,
-    before,
-    digit,
-    columns: edges.map((end, i) => ((begins(year, i) + end) / 2 - midX) / tall),
-    aspect: Math.max(1, all.right - all.left) / tall,
-    near,
-  };
+  if (!area) return { points: out, aspect, near };
+
+  const pitch = Math.sqrt((area / (count * 0.6)) * 1.1547);
+  for (let row = 0, py = top; py <= bottom; row++, py += pitch * 0.866) {
+    for (let px = left + (row % 2 ? pitch / 2 : 0); px <= right; px += pitch) {
+      if (ink(Math.round(px), Math.round(py))) put(px, py, 0);
+    }
+  }
+  const rims = edge.length / 2;
+  const traced = Math.round(count * 0.16);
+  for (let i = 0; i < traced; i++) {
+    const e = Math.floor((i / traced) * rims) * 2;
+    put(edge[e], edge[e + 1], 0);
+  }
+  while (n < count) {
+    const e = Math.floor(Math.random() * rims) * 2;
+    put(edge[e], edge[e + 1], Math.random());
+  }
+  return { points: out, aspect, near };
 }
 
-/** What the year can ask of the sky. Places are ndc. */
-type Sky = {
-  burst: (x: number, y: number, size: number) => void;
-  salute: (count?: number) => void;
-  sendTo: (x: number, y: number) => void;
-};
-
-/** An event's age when it is long over. */
-const DONE = 99;
-/** Seconds the old year stands, and that its last digit takes to turn. */
-const STANDS = 1;
-const TURNS = 1.5;
-/** Seconds between the things it does by itself. */
-const BEAT = 4.4;
-/** A press this long is a hold, in seconds, and this much longer is a full one. */
-const HOLD = 0.28;
-const DRAW_IN = 1.1;
+/** The ring, in globe radii: how far out it runs and how tall its digits are. */
+const RING_R = 1.2;
+const RING_H = 0.5;
+/** How often the year stands round it. */
+const COPIES = 3;
+/** Radians a second it turns, against the globe. */
+const RING_SPEED = 0.38;
 
 /**
- * The year on the sphere, as something that happens and something to play with.
- *
- * It arrives as the old year; a moment later the last digit flies apart and
- * lands as the new one, which sets off the sky. From then on it keeps itself
- * busy: a comet of its own grains laps the sphere, the digits hop, one bursts.
- * Pressing a digit bursts it; holding draws the whole year into a galaxy under
- * the pointer, and letting go blows it open.
- *
- * The shader is stateless, so this only keeps ages and positions for it. The
- * wake is a few followers, each slower than the last. Positions are ndc.
+ * Seats `count` grains on the ring, as angle, height, radius and kind: 1 for a
+ * grain of a digit, 0.5 for the dust that joins them up.
  */
-export function createYearPlay(T: THREE, digits: number) {
+export function yearRing(year: string, count: number) {
+  const each = Math.floor((count * 0.9) / COPIES);
+  const { points } = yearPoints(year, each);
+  const out = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    const copy = Math.floor(i / each);
+    if (copy < COPIES) {
+      const p = (i % each) * 3;
+      out[i * 4] = (copy / COPIES) * TAU + (points[p] * RING_H) / RING_R;
+      out[i * 4 + 1] = points[p + 1] * RING_H;
+      out[i * 4 + 2] = RING_R - 0.05 * points[p + 2];
+      out[i * 4 + 3] = 1;
+    } else {
+      const off = Math.random() + Math.random() + Math.random() - 1.5;
+      out[i * 4] = Math.random() * TAU;
+      out[i * 4 + 1] = off * 0.16;
+      out[i * 4 + 2] = RING_R + (Math.random() - 0.5) * 0.08;
+      out[i * 4 + 3] = 0.5;
+    }
+  }
+  return out;
+}
+
+const DONE = 99;
+
+/**
+ * What the ring's shader needs each frame: where it has turned to, and how it
+ * answers. Its grains part around the pointer and close again behind; a tap, or
+ * a party (party.ts), bursts the year and it writes itself again. The shader is
+ * stateless, so the wake is a few followers, each slower than the last.
+ * Positions are ndc.
+ */
+export function createYearRing(T: THREE) {
   const at = { x: 0, y: 0 };
   let near = 0; // whether a pointer is over the frame
+  let clock = 0;
   const wake = Array.from({ length: 4 }, () => new T.Vector3());
-  const ripple = { x: 0, y: 0, z: DONE }; // z: seconds since the press
-  const pull = { x: 0, y: 0, z: 0 }; // z: how far the year is drawn in
-  const lean = { x: 0, y: 0 }; // radians, about x and y
-  const pops = new Array<number>(digits).fill(DONE);
-  /** Where each digit stands; globe-write.js keeps these. */
-  const places = Array.from({ length: digits }, () => ({ x: 0, y: 0 }));
   const uniforms = {
+    /* turn, tilt toward the eye, roll */
+    uRing: { value: new T.Vector3(0, 0.3, 0.12) },
+    uRingH: { value: RING_H },
     uWake: { value: wake },
-    uRipple: { value: ripple },
-    uPull: { value: pull },
-    uLean: { value: lean },
-    uPop: { value: pops },
-    uReach: { value: 1 },
-    uTurn: { value: 0 },
-    uWave: { value: DONE },
-    uLap: { value: DONE },
+    uPop: { value: DONE },
   };
-
-  let stood = 0; // seconds since the year closed
-  let idle = 0;
-  let turn = 0;
-  let deed = 0;
-  let held = -1; // seconds, or -1 when nothing is pressed
-  let sky: Sky | null = null;
-
-  const pop = (i: number, size = 1) => {
-    pops[i] = 0;
-    uniforms.uReach.value = 1;
-    sky?.burst(places[i].x, places[i].y, size);
-  };
-  const ring = (x: number, y: number) => Object.assign(ripple, { x, y, z: 0 });
-
-  const release = (blow: boolean) => {
-    const full = pull.z;
-    const tap = held >= 0 && held < HOLD;
-    held = -1;
-    if (!blow || !sky) return;
-    idle = 0;
-    if (tap) {
-      ring(at.x, at.y);
-      const gap = Math.abs(places[1].x - places[0].x);
-      const i = places.findIndex(
-        (p) => Math.abs(p.x - at.x) < gap * 0.55 && Math.abs(p.y - at.y) < 0.36,
-      );
-      if (i >= 0) pop(i);
-      else sky.sendTo(at.x, at.y);
-    } else if (full > 0.25) {
-      pops.fill(0);
-      uniforms.uReach.value = 1 + full * 0.9;
-      ring(at.x, at.y);
-      sky.burst(at.x, at.y, 1 + full);
-      if (full > 0.8) sky.salute(4);
-    }
-  };
-
   return {
     uniforms,
-    places,
-    /** Whether the new year is up: the greeting waits for it. */
-    turned: () => turn > 0.9,
+    digitHeight: RING_H,
     move(x: number, y: number) {
       // Arriving, the wake starts at the pointer instead of flying to it.
       if (!near && wake[0].z < 0.02) for (const w of wake) Object.assign(w, { x, y });
@@ -256,70 +168,22 @@ export function createYearPlay(T: THREE, digits: number) {
     },
     leave() {
       near = 0;
-      release(false);
     },
-    press() {
-      held = 0;
-      if (pull.z < 0.02) Object.assign(pull, at);
+    burst() {
+      if (uniforms.uPop.value > 2) uniforms.uPop.value = 0;
     },
-    release: () => release(true),
-    /** `year` is yearAt(): 1 while the year stands. */
-    step(dt: number, year: number, over: Sky) {
-      sky = over;
+    /** `spin` is the globe's own turn, so that a drag carries the ring along.
+     *  `above` lifts its near side, where something covers the globe's foot. */
+    step(dt: number, spin: number, above: boolean) {
+      clock += dt;
+      uniforms.uRing.value.set((spin - clock * RING_SPEED) % TAU, above ? -0.32 : 0.3, 0.12);
+      uniforms.uPop.value += dt;
       wake.forEach((w, i) => {
         const k = 1 - Math.exp(-dt * (16 / (1 + i * 1.6)));
         w.x += (at.x - w.x) * k;
         w.y += (at.y - w.y) * k;
-        w.z += (near * (1 - i * 0.2) * (1 - pull.z) - w.z) * (1 - Math.exp(-dt * 5));
+        w.z += (near * (1 - i * 0.2) - w.z) * (1 - Math.exp(-dt * 5));
       });
-      const ease = 1 - Math.exp(-dt * 4);
-      lean.x += (-at.y * 0.2 * near - lean.x) * ease;
-      lean.y += (at.x * 0.26 * near - lean.y) * ease;
-      ripple.z += dt;
-      uniforms.uWave.value += dt;
-      uniforms.uLap.value += dt;
-      for (let i = 0; i < digits; i++) pops[i] += dt;
-
-      const stands = year > 0.97;
-      if (held >= 0) {
-        held = stands ? held + dt : -1;
-        const chase = 1 - Math.exp(-dt * 9);
-        pull.x += (at.x - pull.x) * chase;
-        pull.y += (at.y - pull.y) * chase;
-      }
-      if (held > HOLD) pull.z = Math.min(1, pull.z + dt / DRAW_IN);
-      else pull.z *= Math.exp(-dt * 7);
-
-      if (!stands) {
-        // Out of sight, it goes back to the old year for the next arrival.
-        stood = idle = 0;
-        turn = year > 0 ? turn : Math.max(0, turn - dt * 2.5);
-        uniforms.uTurn.value = turn;
-        return;
-      }
-      const before = stood;
-      stood += dt;
-      if (before === 0 && turn < 0.1) uniforms.uWave.value = 0;
-      if (stood > STANDS && turn < 1) {
-        turn = Math.min(1, turn + dt / TURNS);
-        if (turn === 1) {
-          const end = places[digits - 1];
-          ring(end.x, end.y);
-          sky.burst(end.x, end.y, 1.2);
-          sky.salute(3);
-          uniforms.uWave.value = -0.35;
-        }
-      }
-      uniforms.uTurn.value = turn;
-
-      idle = held >= 0 || turn < 1 ? 0 : idle + dt;
-      if (idle > BEAT) {
-        idle = 0;
-        const act = deed++ % 3;
-        if (act === 0) uniforms.uLap.value = 0;
-        else if (act === 1) uniforms.uWave.value = 0;
-        else pop(Math.floor(Math.random() * digits), 0.8);
-      }
     },
   };
 }
@@ -351,11 +215,10 @@ const MIDNIGHT_LEAD = 72;
 type Spots = readonly (readonly [number, number])[];
 const WIDE: Spots = [[0, 1.02], [-0.98, 0.82], [0.9, 0.94], [-1.3, 0.2], [-0.5, 1.02]];
 const UPRIGHT: Spots = [[0, 1.3], [-0.62, 1.16], [0.62, 1.18], [-0.3, 1.42], [0.34, 1.36]];
-/* Where the logo's rockets open, in ndc: around the middle, as one group. */
+/* Where they open over the copy, in ndc: around the middle, as one group. */
 const MIDDLE: Spots = [[-0.27, 0.12], [0.29, 0.24], [0.02, 0.4]];
 const TINTS = [GOLD, 0x6fe6ea, 0xffe3ad];
 
-const FLIGHT = 1.1;
 const BLOOM = 3.2;
 
 const GLSL_TURN = `
@@ -495,14 +358,12 @@ function createFireworks(
   geometry.setAttribute('aInfo', new T.Float32BufferAttribute(info, 4));
   geometry.setIndex(index);
 
-  const from = Array.from({ length: slots }, () => new T.Vector3());
   const to = Array.from({ length: slots }, () => new T.Vector4(0, 0, 0, 1)); // w: radius
   const ages = new Array<number>(slots).fill(99);
   const tints = Array.from({ length: slots }, () => new T.Color(GOLD));
   const uniforms = {
     uOpacity: { value: 0 },
     uFrame: { value: new T.Vector2(1, 1) },
-    uFrom: { value: from },
     uTo: { value: to },
     uAge: { value: ages },
     uTint: { value: tints },
@@ -518,15 +379,10 @@ function createFireworks(
       blending: T.AdditiveBlending,
       vertexShader: `
         attribute vec4 aInfo;
-        uniform vec3 uFrom[${slots}]; uniform vec4 uTo[${slots}];
+        uniform vec4 uTo[${slots}];
         uniform float uAge[${slots}]; uniform vec3 uTint[${slots}];
         uniform vec2 uFrame;
         varying float vA; varying float vSide; varying vec3 vCol;
-        vec3 climb(vec3 a, vec3 b, float k) {
-          float e = 1.0 - pow(1.0 - clamp(k, 0.0, 1.0), 1.8);
-          vec3 bend = mix(a, b, 0.6) + vec3(0.0, 0.28 * length(b - a) * 0.5, 0.0);
-          return mix(mix(a, bend, e), mix(bend, b, e), e);
-        }
         vec3 fall(vec3 c, vec3 d, float r, float q) {
           q = max(q, 0.0);
           return c + d * r * (1.0 - exp(-q * 5.5)) - vec3(0.0, r * 0.62 * q * q, 0.0);
@@ -534,19 +390,10 @@ function createFireworks(
         void main() {
           int s = int(aInfo.x + 0.5);
           float seed = aInfo.y, v = aInfo.z, age = uAge[s];
-          vec3 a = uFrom[s]; vec4 b = uTo[s];
+          vec4 b = uTo[s];
           vec3 p; vec3 ahead; float width;
-          if (age < ${FLIGHT}) {
-            /* One spark climbs as the comet; the rest wait for the burst. */
-            float k = age / ${FLIGHT};
-            float t = max(0.0, k - v * 0.34 * (1.0 - k * 0.5));
-            p = climb(a, b.xyz, t);
-            ahead = climb(a, b.xyz, t + 0.01);
-            vA = step(seed, 0.001) * pow(1.0 - v, 1.6) * smoothstep(0.0, 0.1, k) * 0.9;
-            width = 2.6 * (1.0 - 0.6 * v);
-            vCol = mix(vec3(1.0, 0.96, 0.88), uTint[s], v);
-          } else {
-            float q = (age - ${FLIGHT}) / ${BLOOM} / (0.82 + 0.18 * fract(seed * 91.7));
+          {
+            float q = age / ${BLOOM} / (0.82 + 0.18 * fract(seed * 91.7));
             float t = max(0.0, q - v * (0.05 + 0.2 * smoothstep(0.0, 0.5, q)));
             /* A tight heart in warm white inside the wide shell. */
             float heart = step(fract(seed * 47.13), 0.3);
@@ -603,7 +450,7 @@ function createFireworks(
         varying float vA; varying vec3 vCol;
         void main() {
           int s = int(aSlot + 0.5);
-          float t = uAge[s] - ${FLIGHT};
+          float t = uAge[s];
           vA = t > 0.0 ? smoothstep(0.0, 0.06, t) * exp(-t * 4.0) * 0.4 : 0.0;
           vCol = mix(vec3(1.0, 0.95, 0.85), uTint[s], 0.5);
           gl_Position = projectionMatrix * vec4(uTo[s].xyz, 1.0);
@@ -624,13 +471,8 @@ function createFireworks(
   let slot = 0;
   return {
     clear: () => ages.fill(99),
-    /** One that opens where it is, with no climb. */
-    burst(at: Three.Vector3, radius: number, tint: number) {
-      this.launch(at, at, radius, tint);
-      ages[(slot + slots - 1) % slots] = FLIGHT;
-    },
-    launch(a: Three.Vector3, b: Three.Vector3, radius: number, tint: number) {
-      from[slot].copy(a);
+    /** Opens one where it is; nothing flies up to it. */
+    burst(b: Three.Vector3, radius: number, tint: number) {
       to[slot].set(b.x, b.y, b.z, radius);
       tints[slot].setHex(tint);
       ages[slot] = 0;
@@ -640,20 +482,15 @@ function createFireworks(
       uniforms.uOpacity.value = opacity;
       uniforms.uFrame.value.set(width, height);
       for (let i = 0; i < slots; i++) ages[i] += dt;
-      mesh.visible = opacity > 0.02 && ages.some((age) => age < FLIGHT + BLOOM);
+      mesh.visible = opacity > 0.02 && ages.some((age) => age < BLOOM);
     },
   };
 }
-
-/** The logo's centre and size, in ndc. */
-type Logo = { x: number; y: number; w: number; h: number };
 
 type Frame = {
   /** How far the globe has arrived, and how far the hero has let go. */
   reveal: number;
   leaving: number;
-  /** How far the year stands closed on the sphere. */
-  year: number;
   /** The globe's own rotation. */
   yaw: number;
   width: number;
@@ -851,10 +688,9 @@ export function createNewYearGlobe(
   group: Three.Group,
   camera: Three.PerspectiveCamera,
   worldR: number,
-  { coarse, pixelRatio, logo, arcs }: {
+  { coarse, pixelRatio, arcs }: {
     coarse: boolean;
     pixelRatio: number;
-    logo: () => Logo | null;
     /** The delivery arcs, each from Addis Ababa. */
     arcs: Three.QuadraticBezierCurve3[];
   },
@@ -863,11 +699,10 @@ export function createNewYearGlobe(
   const deliveries = createDeliveries(T, group, arcs, { coarse, pr: pixelRatio });
   const sparks = coarse ? 56 : 110;
   const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true, pr: pixelRatio });
-  const front = createFireworks(T, scene, { slots: 8, sparks, depthTest: false, pr: pixelRatio });
-  const a = new T.Vector3();
+  const front = createFireworks(T, scene, { slots: 6, sparks, depthTest: false, pr: pixelRatio });
   const b = new T.Vector3();
 
-  /* ---- Rockets from the logo ---- */
+  /* ---- Fireworks over the resting copy ---- */
   // Seats a point of the frame in view space, view offset included.
   const seat = (v: Three.Vector3, x: number, y: number, d: number) => {
     const m = camera.projectionMatrix.elements;
@@ -877,40 +712,18 @@ export function createNewYearGlobe(
   let wait = 1.1;
   let shot = 0;
   let quiet = 0;
-  let written = false;
-  const fire = () => {
-    const box = logo();
-    if (!box) return;
-    seat(a, box.x + box.w * (Math.random() - 0.3) * 0.8, box.y - box.h * 0.5, 5.6);
-    if (written) {
-      // Around the sphere, clear of the year on its face.
-      const spots = narrow ? UPRIGHT : WIDE;
-      const [x, y] = spots[(shot % (spots.length - 1)) + 1];
-      b.copy(group.position).sub(camera.position);
-      b.x += x * 1.08 * worldR;
-      b.y += y * 1.08 * worldR;
-    } else {
-      const [x, y] = MIDDLE[shot % MIDDLE.length];
-      seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
-    }
-    front.launch(a, b, narrow ? 0.62 : written ? 0.8 : 1.02, TINTS[shot % TINTS.length]);
+  const fire = (narrow: boolean) => {
+    const [x, y] = MIDDLE[shot % MIDDLE.length];
+    seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
+    front.burst(b, narrow ? 0.62 : 1.02, TINTS[shot % TINTS.length]);
     shot++;
   };
-  let narrow = false;
-  /** One from the logo to a point of the frame, for a click beside the year. */
-  const sendTo = (x: number, y: number) => {
-    const box = logo();
-    if (!box) return;
-    seat(a, box.x, box.y - box.h * 0.5, 5.6);
-    seat(b, x, y, 5.6);
-    front.launch(a, b, narrow ? 0.5 : 0.8, TINTS[shot++ % TINTS.length]);
-  };
-  /** One that opens at once, for the year itself. */
-  const burst = (x: number, y: number, size: number) => {
-    seat(b, x, y, 5.6);
-    front.burst(b, size * (narrow ? 0.45 : 0.75), TINTS[shot++ % TINTS.length]);
-  };
+  let globeUp = false;
   const salute = (count = 1) => {
+    if (globeUp) {
+      if (count > 1 && volley < 0) volley = next = 0;
+      return;
+    }
     if (queue > 0) return;
     queue = count;
     wait = 0;
@@ -922,17 +735,16 @@ export function createNewYearGlobe(
   let volley = -1;
   let next = 0;
 
-  const update = (dt: number, { reveal, leaving, year, yaw, width, height }: Frame) => {
-    narrow = width < height;
+  const update = (dt: number, { reveal, leaving, yaw, width, height }: Frame) => {
+    const narrow = width < height;
 
     const open = clamp01(1 - reveal * 2.5);
     front.step(dt, open, width, height);
-    written = year > 0.97;
     wait -= dt;
     quiet = queue > 0 ? 0 : quiet + dt;
     if (quiet > 9 && open === 1) salute(1);
     if (queue > 0 && wait <= 0 && open > 0.5) {
-      fire();
+      fire(narrow);
       queue--;
       wait = 0.5;
     }
@@ -940,6 +752,7 @@ export function createNewYearGlobe(
     midnight.uOpacity.value = reveal;
     deliveries.step(dt, reveal, width, height);
     over.step(dt, reveal * (1 - leaving), width, height);
+    globeUp = reveal > 0.9;
     if (reveal < 0.3) {
       running = false;
       return;
@@ -967,13 +780,13 @@ export function createNewYearGlobe(
       const [x, y] = spots[volley];
       // Behind the globe, whose core hides whatever has not cleared it.
       const z = -camera.position.z - worldR * 0.3;
-      a.set(group.position.x + x * 0.6 * worldR, group.position.y + y * 0.5 * worldR, z);
       b.set(group.position.x + x * worldR, group.position.y + y * worldR, z);
-      over.launch(a, b, worldR * (volley ? 0.42 : 0.56), TINTS[volley % TINTS.length]);
+      over.burst(b, worldR * (volley ? 0.42 : 0.56), TINTS[volley % TINTS.length]);
       volley++;
+      if (volley >= spots.length) volley = -1;
       next = 0.6;
     }
   };
 
-  return { update, sendTo, burst, salute };
+  return { update, salute };
 }

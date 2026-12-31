@@ -1241,7 +1241,7 @@ zare-globe-write .globe-label.on {
 }
 
 /* The digits that stay give a hop, one after another. */
-[data-lively='true'] > .balloon > .balloon-turn:not(.balloon-flips) {
+[data-turned='true'] > .balloon > .balloon-turn:not(.balloon-flips) {
   animation: balloon-hop 620ms ease-out calc(var(--i) * 70ms);
 }
 
@@ -1316,50 +1316,6 @@ zare-globe-write .globe-label.on {
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-
-.new-year-greeting {
-  position: absolute;
-  left: var(--year-x, 50%);
-  top: calc(var(--year-foot, 60%) + clamp(6px, 2svh, 20px));
-  z-index: 3;
-  white-space: nowrap;
-  text-align: center;
-  pointer-events: none;
-  /* Last in, first out: only once the digits have all but closed. */
-  opacity: clamp(0, (var(--hero-year, 0) - 0.8) * 5, 1);
-  transform: translate(-50%, calc((1 - var(--hero-year, 0)) * 20px));
-}
-
-/* They wait for the old year to turn into the new one. */
-.new-year-greeting > * {
-  opacity: 0;
-  transform: translateY(10px) scale(0.96);
-  transition:
-    opacity 500ms ease-out,
-    transform 700ms var(--ease-enter);
-}
-
-[data-year-up='new'] .new-year-greeting > * {
-  opacity: 1;
-  transform: none;
-}
-
-[data-year-up='new'] .new-year-greeting > .new-year-hint {
-  transition-delay: 1.4s;
-}
-
-[data-year-played] .new-year-greeting > .new-year-hint {
-  opacity: 0 !important;
-  transition-delay: 0s !important;
-}
-
-/* A long press plays with the year; it must not select the page. */
-[data-year-up='old'],
-[data-year-up='new'] {
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

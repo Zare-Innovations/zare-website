@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useNewYearArrived } from '@/components/motion/use-midnight';
 import { useSeason } from '@/components/motion/use-season';
@@ -34,31 +34,55 @@ function Balloon({ digit, className }: { digit: string; className?: string }) {
   );
 }
 
-/** How long a flip lasts once the pointer or the tap has gone, in ms. */
-const LINGER = 2600;
+/** How long each year stands, in ms. */
+const STANDS = 4500;
+/** The old one's turn once it is over: just enough to see it go. */
+const PAST = 1200;
+/** From the start of a turn to the new digit facing out. */
+const LANDS = 450;
+
+const never = () => () => {};
+const prefersStill = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * The year beside the logo, as foil balloons. Until midnight, on the visitor's
- * own clock, they spell the old year and turn over to the new one while pointed
- * at; at midnight they turn for good and the page celebrates. A click pops
- * paper and streamers over it.
+ * The year beside the logo, as foil balloons. They spell the old year, turn over
+ * to the new one, and round again; paper flies as the new digit lands, over the
+ * whole page the first time and from the balloons after that. A click, and
+ * midnight on the visitor's own clock, throw the big one again.
  */
 export function NewYearBalloons() {
   const on = useSeason() === 'new-year';
   const arrived = useNewYearArrived();
-  const [peek, setPeek] = useState(false);
-  const rest = useRef(0);
+  const still = useSyncExternalStore(never, prefersStill, () => false);
+  const [turned, setTurned] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const greeted = useRef(false);
   const waiting = useRef(false);
 
-  const show = () => {
-    window.clearTimeout(rest.current);
-    setPeek(true);
+  const celebrate = (big: boolean) => {
+    const box = button.current?.getBoundingClientRect();
+    if (!box || document.hidden) return;
+    const from = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    void import('@/components/motion/party').then(({ party, toss }) =>
+      big ? party(from) : toss(from),
+    );
   };
-  const settle = () => {
-    window.clearTimeout(rest.current);
-    rest.current = window.setTimeout(() => setPeek(false), LINGER);
-  };
-  useEffect(() => () => window.clearTimeout(rest.current), []);
+
+  useEffect(() => {
+    if (!on || still) return;
+    const stay = turned || !arrived ? STANDS : PAST;
+    const turn = window.setTimeout(() => setTurned(!turned), stay);
+    return () => window.clearTimeout(turn);
+  }, [on, still, arrived, turned]);
+
+  useEffect(() => {
+    if (!turned) return;
+    const land = window.setTimeout(() => {
+      celebrate(!greeted.current);
+      greeted.current = true;
+    }, LANDS);
+    return () => window.clearTimeout(land);
+  }, [turned]);
 
   // Only for a page that was open when the year turned.
   useEffect(() => {
@@ -77,23 +101,12 @@ export function NewYearBalloons() {
 
   return (
     <button
+      ref={button}
       type="button"
       aria-label={newYearParty}
       className="balloons"
-      data-turned={arrived || peek}
-      data-lively={peek}
-      onPointerEnter={show}
-      onPointerLeave={settle}
-      onFocus={show}
-      onBlur={settle}
-      onClick={(event) => {
-        const box = event.currentTarget.getBoundingClientRect();
-        show();
-        settle();
-        void import('@/components/motion/party').then(({ party }) =>
-          party({ x: box.left + box.width / 2, y: box.top + box.height / 2 }),
-        );
-      }}
+      data-turned={still ? arrived : turned}
+      onClick={() => celebrate(true)}
     >
       <svg width="0" height="0" aria-hidden="true" className="absolute">
         <linearGradient id="balloon-foil" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="18" y2="34">
