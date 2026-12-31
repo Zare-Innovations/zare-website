@@ -50,6 +50,10 @@ const FORM: readonly [number, number] = [0.06, 0.58];
 /** At New Year the write closes sooner: the year it leaves on the sphere
  *  stands a moment before the globe comes through. */
 const FORM_YEAR: readonly [number, number] = [0.06, 0.46];
+/** Extra scroll while the year stands, and where on the clock it is spent:
+ *  the year turns, and is there to be played with, before the globe. */
+const YEAR_HOLD_SVH = 70;
+const YEAR_STANDS = 0.53;
 const CARDS_EXIT: readonly [number, number] = [0.06, 0.22];
 const HEAD_EXIT: readonly [number, number] = [0.12, 0.3];
 /** The reveal window: real globe in, particle shell out into the halo. */
@@ -178,6 +182,7 @@ export function GlobeHeroCanvas({
 
     const desc = host.querySelector<HTMLElement>('[data-hero-desc]');
     const copy = host.querySelector<HTMLElement>('[data-hero-copy]');
+    const hold = el.dataset.year ? YEAR_HOLD_SVH : 0;
 
     /* ---------------- released contract ---------------- */
     let released = true; // server-rendered default
@@ -197,7 +202,7 @@ export function GlobeHeroCanvas({
       granted = true;
       el.setScrollDriven?.(true);
       host.dataset.scrollReady = 'true';
-      host.style.height = `${HERO_SVH}svh`;
+      host.style.height = `${HERO_SVH + hold}svh`;
       setReleased(false);
       measure();
       targetP = readScroll();
@@ -250,7 +255,12 @@ export function GlobeHeroCanvas({
         el.setSeat?.(null);
       }
     };
-    const readScroll = () => clamp01((window.scrollY - top) / range);
+    const readScroll = () => {
+      const run = HERO_SVH - 100;
+      const gone = clamp01((window.scrollY - top) / range) * (run + hold);
+      const stop = YEAR_STANDS * run;
+      return (gone < stop ? gone : Math.max(stop, gone - hold)) / run;
+    };
 
     let lastState = -1;
     let lastCardsGone = false;
