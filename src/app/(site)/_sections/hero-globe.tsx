@@ -6,6 +6,7 @@ import { MonoLabel } from '@/components/typography/mono-label';
 import { servicePaths } from '@/content/services';
 import { GlobeHeroCanvas } from '@/components/three/globe-hero-canvas';
 import { HeroSkaters } from './hero-skaters';
+import { NewYearGreeting } from './new-year-greeting';
 
 // Imported directly rather than through next/dynamic — see hero.tsx.
 
@@ -71,6 +72,8 @@ export function HeroGlobe() {
               'radial-gradient(46% 34% at 42% 50%, rgba(3,16,25,.5), rgba(3,16,25,0) 70%)',
           }}
         />
+
+        <NewYearGreeting />
 
         {/* State 4. The descriptive block, right of the globe — REAL
             content with clickable CTAs, so no aria-hidden. Position and
