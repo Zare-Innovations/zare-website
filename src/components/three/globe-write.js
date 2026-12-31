@@ -509,6 +509,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       document.removeEventListener('visibilitychange', this._onVis);
       if (this._raf) cancelAnimationFrame(this._raf);
       if (this._ro) this._ro.disconnect();
+      if (this._onParty) window.removeEventListener('zare:celebrate', this._onParty);
       if (this._pad) this._pad.removeEventListener('pointerenter', this._onPad);
       if (this._renderer) this._renderer.dispose();
     }
@@ -1289,7 +1290,9 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         });
         /* Its rockets fly the arcs in place of the plain lights. */
         this._flights.forEach(function (f) { f.s.visible = false; });
-        /* A pointer on the logo sends one up. */
+        /* A pointer on the logo sends one up; a party (party.ts), a few. */
+        this._onParty = function () { self._newYear.salute(4); };
+        window.addEventListener('zare:celebrate', this._onParty);
         var pad = document.querySelector('header a[href="/"]');
         if (pad) {
           this._pad = pad;
