@@ -38,50 +38,117 @@ export const GLSL_SEAT =
   ' / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -d); }';
 
 /**
- * `count` points spread evenly over the year's digits, as x, y pairs. The
- * digits are one unit tall and centred on zero; `aspect` is width / height.
+ * Seats `count` grains in the year's digits, as x, y, depth triples. The digits
+ * are one unit tall and centred on zero; depth runs from 0, the face, to 1, the
+ * back. The face is an even lattice and its edge a traced line, so it is as
+ * sharp as type; what is left builds the sides. `aspect` is width / height.
  */
 export function yearPoints(year: string, count: number) {
-  const W = 1200;
-  const H = 400;
+  const W = 2400;
+  const H = 800;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   const x = canvas.getContext('2d', { willReadFrequently: true })!;
   const sora = getComputedStyle(document.body).getPropertyValue('--font-sora');
-  x.font = `600 340px ${sora || 'system-ui'}, sans-serif`;
+  x.font = `600 680px ${sora || 'system-ui'}, sans-serif`;
   x.textAlign = 'center';
   x.textBaseline = 'middle';
   x.fillText(year, W / 2, H / 2);
   const data = x.getImageData(0, 0, W, H).data;
+  const ink = (px: number, py: number) =>
+    px >= 0 && py >= 0 && px < W && py < H && data[(py * W + px) * 4 + 3] >= 128;
 
-  const ink: number[] = [];
-  let left = W, right = 0, top = H, bottom = 0;
-  for (let i = 0; i < W * H; i++) {
-    if (data[i * 4 + 3] < 128) continue;
-    ink.push(i);
-    const px = i % W;
-    const py = (i / W) | 0;
-    left = Math.min(left, px);
-    right = Math.max(right, px);
-    top = Math.min(top, py);
-    bottom = Math.max(bottom, py);
+  const edge: number[] = [];
+  let area = 0, left = W, right = 0, top = H, bottom = 0;
+  for (let py = 0; py < H; py++) {
+    for (let px = 0; px < W; px++) {
+      if (!ink(px, py)) continue;
+      area++;
+      left = Math.min(left, px);
+      right = Math.max(right, px);
+      top = Math.min(top, py);
+      bottom = Math.max(bottom, py);
+      if (!ink(px - 1, py) || !ink(px + 1, py) || !ink(px, py - 1) || !ink(px, py + 1)) {
+        edge.push(px, py);
+      }
+    }
   }
   const tall = Math.max(1, bottom - top);
-  // Nearly half the grains trace the rim, so the digits read as drawn.
-  const inked = (i: number) => data[i * 4 + 3] >= 128;
-  const R = 7;
-  const rim = ink.filter(
-    (i) => !inked(i - R) || !inked(i + R) || !inked(i - R * W) || !inked(i + R * W),
-  );
-  const xy = new Float32Array(count * 2);
-  for (let i = 0; ink.length && i < count; i++) {
-    const from = rim.length && i % 9 < 4 ? rim : ink;
-    const at = from[(Math.random() * from.length) | 0];
-    xy[i * 2] = ((at % W) + Math.random() - (left + right) / 2) / tall;
-    xy[i * 2 + 1] = -(((at / W) | 0) + Math.random() - (top + bottom) / 2) / tall;
+  const aspect = Math.max(1, right - left) / tall;
+  const out = new Float32Array(count * 3);
+  let n = 0;
+  const put = (px: number, py: number, depth: number) => {
+    if (n >= count) return;
+    out[n * 3] = (px - (left + right) / 2) / tall;
+    out[n * 3 + 1] = -(py - (top + bottom) / 2) / tall;
+    out[n * 3 + 2] = depth;
+    n++;
+  };
+  if (!area) return { points: out, aspect };
+
+  const pitch = Math.sqrt((area / (count * 0.6)) * 1.1547);
+  for (let row = 0, py = top; py <= bottom; row++, py += pitch * 0.866) {
+    for (let px = left + (row % 2 ? pitch / 2 : 0); px <= right; px += pitch) {
+      if (ink(Math.round(px), Math.round(py))) put(px, py, 0);
+    }
   }
-  return { xy, aspect: Math.max(1, right - left) / tall };
+  const rims = edge.length / 2;
+  const traced = Math.round(count * 0.16);
+  for (let i = 0; i < traced; i++) {
+    const e = Math.floor((i / traced) * rims) * 2;
+    put(edge[e], edge[e + 1], 0);
+  }
+  while (n < count) {
+    const e = Math.floor(Math.random() * rims) * 2;
+    put(edge[e], edge[e + 1], Math.random());
+  }
+  return { points: out, aspect };
+}
+
+/**
+ * How the year answers the pointer: it leans toward it, its grains part around
+ * it and close again behind, and a press sends a ripple through them. The
+ * shader is stateless, so the wake is a few followers, each slower than the
+ * last. Positions are ndc.
+ */
+export function createYearTouch(T: THREE) {
+  const WAKE = 4;
+  const at = { x: 0, y: 0 };
+  let near = 0; // whether a pointer is over the frame
+  const wake = Array.from({ length: WAKE }, () => new T.Vector3());
+  const lean = { x: 0, y: 0 };
+  const ripple = { x: 0, y: 0, z: 99 }; // z: seconds since the press
+  return {
+    wake,
+    lean,
+    ripple,
+    move(x: number, y: number) {
+      // Arriving, the wake starts at the pointer instead of flying to it.
+      if (!near && wake[0].z < 0.02) for (const w of wake) Object.assign(w, { x, y });
+      Object.assign(at, { x, y });
+      near = 1;
+    },
+    leave() {
+      near = 0;
+    },
+    press(x: number, y: number) {
+      Object.assign(ripple, { x, y, z: 0 });
+    },
+    step(dt: number, time: number) {
+      wake.forEach((w, i) => {
+        const k = 1 - Math.exp(-dt * (16 / (1 + i * 1.6)));
+        w.x += (at.x - w.x) * k;
+        w.y += (at.y - w.y) * k;
+        w.z += (near * (1 - i * 0.2) - w.z) * (1 - Math.exp(-dt * 5));
+      });
+      // Left alone, it still sways a little.
+      const k = 1 - Math.exp(-dt * 4);
+      lean.x += ((near ? at.x * 0.3 : Math.sin(time * 0.5) * 0.1) - lean.x) * k;
+      lean.y += ((near ? -at.y * 0.2 : Math.sin(time * 0.37) * 0.04) - lean.y) * k;
+      ripple.z += dt;
+    },
+  };
 }
 
 /* Cities midnight lights: the served capitals, and enough others that every
@@ -226,7 +293,7 @@ function createMidnight(T: THREE, group: Three.Group, pr: number) {
 function createFireworks(
   T: THREE,
   scene: Three.Scene,
-  { slots, sparks, depthTest }: { slots: number; sparks: number; depthTest: boolean },
+  { slots, sparks, depthTest, pr }: { slots: number; sparks: number; depthTest: boolean; pr: number },
 ) {
   const STEPS = 9;
   const dir: number[] = [];
@@ -308,14 +375,17 @@ function createFireworks(
           } else {
             float q = (age - ${FLIGHT}) / ${BLOOM} / (0.82 + 0.18 * fract(seed * 91.7));
             float t = max(0.0, q - v * (0.05 + 0.2 * smoothstep(0.0, 0.5, q)));
-            p = fall(b.xyz, position, b.w, t);
-            ahead = fall(b.xyz, position, b.w, t + 0.004);
+            /* A tight heart in warm white inside the wide shell. */
+            float heart = step(fract(seed * 47.13), 0.3);
+            float reach = b.w * mix(1.0, 0.46, heart);
+            p = fall(b.xyz, position, reach, t);
+            ahead = fall(b.xyz, position, reach, t + 0.004);
             float life = q < 1.0 ? pow(1.0 - q, 1.25) : 0.0;
             float ember = 0.75 + 0.25 * sin(age * 7.0 + seed * 80.0);
             vA = life * pow(1.0 - v, 1.5) * mix(1.0, ember, smoothstep(0.3, 0.6, q));
             width = mix(2.3, 1.3, q) * (1.0 - 0.55 * v);
             /* White at the break, then the tint, then the last of the heat. */
-            vCol = mix(vec3(1.0, 0.97, 0.9), uTint[s], smoothstep(0.02, 0.2, q + v * 0.12));
+            vCol = mix(vec3(1.0, 0.97, 0.9), mix(uTint[s], vec3(1.0, 0.86, 0.62), heart), smoothstep(0.02, 0.2, q + v * 0.12));
             vCol = mix(vCol, vec3(0.86, 0.5, 0.2), smoothstep(0.45, 1.0, q) * 0.6);
           }
           vec4 c0 = projectionMatrix * vec4(p, 1.0);
@@ -341,6 +411,42 @@ function createFireworks(
   mesh.frustumCulled = false; // its positions are directions, not places
   mesh.renderOrder = 3;
   scene.add(mesh);
+
+  /* The flash as a shell breaks: soft, brief, and far from white-out. */
+  const flash = new T.Points(
+    new T.BufferGeometry()
+      .setAttribute('position', new T.Float32BufferAttribute(new Array(slots * 3).fill(0), 3))
+      .setAttribute('aSlot', new T.Float32BufferAttribute(Array.from({ length: slots }, (_, i) => i), 1)),
+    new T.ShaderMaterial({
+      uniforms: { ...uniforms, uPR: { value: pr } },
+      transparent: true,
+      depthWrite: false,
+      depthTest,
+      blending: T.AdditiveBlending,
+      vertexShader: `
+        attribute float aSlot;
+        uniform vec4 uTo[${slots}]; uniform float uAge[${slots}]; uniform vec3 uTint[${slots}];
+        uniform vec2 uFrame; uniform float uPR;
+        varying float vA; varying vec3 vCol;
+        void main() {
+          int s = int(aSlot + 0.5);
+          float t = uAge[s] - ${FLIGHT};
+          vA = t > 0.0 ? smoothstep(0.0, 0.06, t) * exp(-t * 4.0) * 0.4 : 0.0;
+          vCol = mix(vec3(1.0, 0.95, 0.85), uTint[s], 0.5);
+          gl_Position = projectionMatrix * vec4(uTo[s].xyz, 1.0);
+          gl_PointSize = min(420.0, uTo[s].w * projectionMatrix[1][1] / gl_Position.w * uFrame.y * 1.1) * uPR;
+        }`,
+      fragmentShader: `
+        uniform float uOpacity; varying float vA; varying vec3 vCol;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          gl_FragColor = vec4(vCol, exp(-r * r * 5.0) * max(0.0, 1.0 - r) * vA * uOpacity);
+        }`,
+    }),
+  );
+  flash.frustumCulled = false;
+  flash.renderOrder = 3;
+  mesh.add(flash);
 
   let slot = 0;
   return {
@@ -385,9 +491,9 @@ export function createNewYearGlobe(
   { coarse, pixelRatio, logo }: { coarse: boolean; pixelRatio: number; logo: () => Logo | null },
 ) {
   const midnight = createMidnight(T, group, pixelRatio);
-  const sparks = coarse ? 46 : 84;
-  const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true });
-  const front = createFireworks(T, scene, { slots: 5, sparks, depthTest: false });
+  const sparks = coarse ? 56 : 110;
+  const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true, pr: pixelRatio });
+  const front = createFireworks(T, scene, { slots: 6, sparks, depthTest: false, pr: pixelRatio });
   const a = new T.Vector3();
   const b = new T.Vector3();
 
@@ -410,6 +516,14 @@ export function createNewYearGlobe(
     seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
     front.launch(a, b, narrow ? 0.62 : 1.02, TINTS[shot % TINTS.length]);
     shot++;
+  };
+  /** One from the logo to a point of the frame, for a click on the year. */
+  const sendTo = (x: number, y: number, narrow: boolean) => {
+    const box = logo();
+    if (!box) return;
+    seat(a, box.x, box.y - box.h * 0.5, 5.6);
+    seat(b, x, y, 5.6);
+    front.launch(a, b, narrow ? 0.5 : 0.8, TINTS[shot++ % TINTS.length]);
   };
   const salute = (count: number) => {
     if (queue > 0) return;
@@ -478,5 +592,5 @@ export function createNewYearGlobe(
     }
   };
 
-  return { update, salute: () => salute(1) };
+  return { update, sendTo, salute: () => salute(1) };
 }
