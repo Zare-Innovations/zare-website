@@ -1,9 +1,11 @@
 import type * as Three from 'three';
 
 /**
- * The New Year dress of the hero: rockets fired from the logo, the year the
- * particle field writes on scroll, and, on the revealed globe, midnight travelling west with cities lighting up
- * behind it and fireworks rising from the far side. globe-write.js owns the
+ * The New Year dress of the hero: rockets from the logo, the year the particle
+ * field writes on scroll, and, on the revealed globe, midnight travelling west
+ * with cities lighting up behind it and a volley when it reaches Addis Ababa.
+ * Fireworks answer something (arriving, the year forming, midnight at home, a
+ * pointer on the logo); they never run as wallpaper. globe-write.js owns the
  * scene and calls `update` once a frame.
  */
 
@@ -66,9 +68,16 @@ export function yearPoints(year: string, count: number) {
     bottom = Math.max(bottom, py);
   }
   const tall = Math.max(1, bottom - top);
+  // Nearly half the grains trace the rim, so the digits read as drawn.
+  const inked = (i: number) => data[i * 4 + 3] >= 128;
+  const R = 7;
+  const rim = ink.filter(
+    (i) => !inked(i - R) || !inked(i + R) || !inked(i - R * W) || !inked(i + R * W),
+  );
   const xy = new Float32Array(count * 2);
   for (let i = 0; ink.length && i < count; i++) {
-    const at = ink[(Math.random() * ink.length) | 0];
+    const from = rim.length && i % 9 < 4 ? rim : ink;
+    const at = from[(Math.random() * from.length) | 0];
     xy[i * 2] = ((at % W) + Math.random() - (left + right) / 2) / tall;
     xy[i * 2 + 1] = -(((at / W) | 0) + Math.random() - (top + bottom) / 2) / tall;
   }
@@ -96,17 +105,18 @@ const MIDNIGHT_SPEED = 24;
 /** Where it starts, east of the longitude facing the camera. */
 const MIDNIGHT_LEAD = 72;
 
-/* Where shells open, in globe radii from its centre; the first is the one
-   above Addis Ababa. Wide frames have room beside the globe but little under
-   the header; upright phones have it the other way round. */
+/* Where shells open over the globe, in its radii from its centre; the first is
+   the one above Addis Ababa. Wide frames have room beside the globe but little
+   under the header; upright phones have it the other way round. */
 type Spots = readonly (readonly [number, number])[];
-const WIDE: Spots = [
-  [0, 0.98], [-0.96, 0.84], [0.94, 0.9], [-0.52, 0.98], [0.5, 0.98], [-1.28, 0.36], [-1.22, -0.5],
-];
-const UPRIGHT: Spots = [[0, 1.24], [-0.68, 1.1], [0.68, 1.12], [-0.38, 1.3], [0.4, 1.22]];
-const TINTS = [GOLD, 0x6fe6ea, 0xffe3ad, 0x40c1c7];
-const RISE = 0.8;
-const LIFE = 2.8;
+const WIDE: Spots = [[0, 1.02], [-0.98, 0.82], [0.9, 0.94], [-1.3, 0.2], [-0.5, 1.02]];
+const UPRIGHT: Spots = [[0, 1.3], [-0.62, 1.16], [0.62, 1.18], [-0.3, 1.42], [0.34, 1.36]];
+/* Where the logo's rockets open, in ndc: around the middle, as one group. */
+const MIDDLE: Spots = [[-0.27, 0.12], [0.29, 0.24], [0.02, 0.4]];
+const TINTS = [GOLD, 0x6fe6ea, 0xffe3ad];
+
+const FLIGHT = 1.1;
+const BLOOM = 3.2;
 
 const GLSL_TURN = `
   float turn(float a) { return mod(mod(a, ${TAU}) + ${TAU}, ${TAU}); }`;
@@ -208,281 +218,231 @@ function createMidnight(T: THREE, group: Three.Group, pr: number) {
   return uniforms;
 }
 
-function createFireworks(T: THREE, scene: Three.Scene, slots: number, sparks: number, pr: number) {
-  const TAIL = 6;
+/**
+ * Fireworks drawn as light on film: every spark is one ribbon from its head
+ * back along the path it has actually flown, hot at the tip and thinning to
+ * nothing. Shells live in view space.
+ */
+function createFireworks(
+  T: THREE,
+  scene: Three.Scene,
+  { slots, sparks, depthTest }: { slots: number; sparks: number; depthTest: boolean },
+) {
+  const STEPS = 9;
   const dir: number[] = [];
-  const info: number[] = []; // slot, seed, place in the tail
+  const info: number[] = []; // slot, seed, place along the ribbon, side
+  const index: number[] = [];
   for (let s = 0; s < slots; s++) {
     for (let i = 0; i < sparks; i++) {
       // Even over a ball, so it opens round from any side.
       const y = 1 - ((i + 0.5) / sparks) * 2;
       const r = Math.sqrt(1 - y * y);
       const a = i * 2.39996 + s;
-      const reach = 0.82 + 0.18 * Math.random();
-      const seed = Math.random();
-      for (let k = 0; k < TAIL; k++) {
-        dir.push(Math.cos(a) * r * reach, y * reach, Math.sin(a) * r * reach);
-        info.push(s, seed, k / TAIL);
+      const reach = 0.86 + 0.14 * Math.random();
+      const seed = i / sparks;
+      for (let k = 0; k <= STEPS; k++) {
+        const at = dir.length / 3;
+        for (const side of [-1, 1]) {
+          dir.push(Math.cos(a) * r * reach, y * reach, Math.sin(a) * r * reach);
+          info.push(s, seed, k / STEPS, side);
+        }
+        if (k < STEPS) index.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
       }
     }
   }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute('position', new T.Float32BufferAttribute(dir, 3));
-  geometry.setAttribute('aInfo', new T.Float32BufferAttribute(info, 3));
-  const shells = Array.from({ length: slots }, () => new T.Vector4(0, 0, 0, 99));
-  const tints = Array.from({ length: slots }, () => new T.Color(GOLD));
-  const uniforms = {
-    uOpacity: { value: 0 },
-    uPR: { value: pr },
-    uR: { value: 1 },
-    uCenter: { value: new T.Vector3() },
-    uShell: { value: shells },
-    uTint: { value: tints },
-  };
-  const points = new T.Points(
-    geometry,
-    new T.ShaderMaterial({
-      uniforms,
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      vertexShader: `
-        attribute vec3 aInfo;
-        uniform vec4 uShell[${slots}]; uniform vec3 uTint[${slots}];
-        uniform vec3 uCenter; uniform float uR; uniform float uPR;
-        varying float vA; varying vec3 vCol;
-        void main() {
-          int s = int(aInfo.x + 0.5);
-          vec4 shell = uShell[s];
-          float seed = aInfo.y, tail = aInfo.z;
-          /* Behind the globe, whose core hides whatever has not cleared it. */
-          vec3 open = uCenter + vec3(shell.xy, -0.3) * uR;
-          vec3 pos; float size;
-          if (shell.w < ${RISE}) {
-            float k = clamp(shell.w / ${RISE} - (seed * 0.8 + tail * 0.2) * 0.22, 0.0, 1.0);
-            pos = mix(uCenter + vec3(shell.x * 0.7, shell.y * 0.55, -0.3) * uR, open, 1.0 - (1.0 - k) * (1.0 - k));
-            vA = step(seed, 0.3) * (1.0 - seed * 2.6) * 0.35 * smoothstep(0.0, 0.25, shell.w);
-            size = 2.6;
-          } else {
-            float b = (shell.w - ${RISE}) / ${LIFE};
-            float q = max(0.0, b - tail * 0.05 * (1.0 - b));
-            pos = open + position * uR * 0.5 * (1.0 - exp(-q * 5.0));
-            pos.y -= uR * 0.2 * q * q;
-            float dim = b < 1.0 ? pow(1.0 - b, 1.4) : 0.0;
-            float glitter = mix(1.0, 0.45 + 0.55 * sin(shell.w * 9.0 + seed * 60.0), smoothstep(0.35, 0.8, b));
-            vA = dim * glitter * (1.0 - tail) * smoothstep(0.0, 0.05, b);
-            size = 5.2 - 2.8 * tail;
-          }
-          vCol = mix(uTint[s], vec3(1.0, 0.97, 0.9), 0.45 * (1.0 - tail) * step(shell.w, ${RISE} + 0.9));
-          gl_Position = projectionMatrix * viewMatrix * vec4(pos, 1.0);
-          gl_PointSize = size * uPR;
-        }`,
-      fragmentShader: `
-        uniform float uOpacity; varying float vA; varying vec3 vCol;
-        void main() {
-          float r = length(gl_PointCoord - 0.5) * 2.0;
-          gl_FragColor = vec4(vCol, (1.0 - smoothstep(0.2, 1.0, r)) * vA * uOpacity);
-        }`,
-    }),
-  );
-  points.frustumCulled = false; // its positions are directions, not places
-  scene.add(points);
+  geometry.setAttribute('aInfo', new T.Float32BufferAttribute(info, 4));
+  geometry.setIndex(index);
 
-  let slot = 0;
-  let last = -1;
-  const launch = (narrow: boolean, first: boolean) => {
-    const spots = narrow ? UPRIGHT : WIDE;
-    // A volley starts straight above Addis Ababa; never the same place twice.
-    let pick = 0;
-    if (!first) do pick = (Math.random() * spots.length) | 0; while (pick === last);
-    last = pick;
-    const [x, y] = spots[pick];
-    shells[slot].set(x, y, 0, 0);
-    tints[slot].setHex(first ? GOLD : TINTS[(Math.random() * TINTS.length) | 0]);
-    slot = (slot + 1) % slots;
-  };
-  return { points, uniforms, shells, launch };
-}
-
-const FLIGHT = 1.15;
-const BLOOM = 2.6;
-
-/**
- * Rockets that leave from around the header's logo and open near the middle
- * of the frame. They fly in view space, behind the copy.
- */
-function createRockets(T: THREE, scene: Three.Scene, slots: number, sparks: number, pr: number) {
-  const TAIL = 5;
-  const dir: number[] = [];
-  const info: number[] = []; // slot, seed, place in the tail
-  for (let s = 0; s < slots; s++) {
-    for (let i = 0; i < sparks; i++) {
-      const y = 1 - ((i + 0.5) / sparks) * 2;
-      const r = Math.sqrt(1 - y * y);
-      const a = i * 2.39996 + s;
-      const reach = 0.8 + 0.2 * Math.random();
-      const seed = Math.random();
-      for (let k = 0; k < TAIL; k++) {
-        dir.push(Math.cos(a) * r * reach, y * reach, Math.sin(a) * r * reach);
-        info.push(s, seed, k / TAIL);
-      }
-    }
-  }
-  const geometry = new T.BufferGeometry();
-  geometry.setAttribute('position', new T.Float32BufferAttribute(dir, 3));
-  geometry.setAttribute('aInfo', new T.Float32BufferAttribute(info, 3));
-  const paths = Array.from({ length: slots }, () => new T.Vector4()); // from, to
+  const from = Array.from({ length: slots }, () => new T.Vector3());
+  const to = Array.from({ length: slots }, () => new T.Vector4(0, 0, 0, 1)); // w: radius
   const ages = new Array<number>(slots).fill(99);
   const tints = Array.from({ length: slots }, () => new T.Color(GOLD));
   const uniforms = {
     uOpacity: { value: 0 },
-    uPR: { value: pr },
-    uSize: { value: 1 },
-    uPath: { value: paths },
+    uFrame: { value: new T.Vector2(1, 1) },
+    uFrom: { value: from },
+    uTo: { value: to },
     uAge: { value: ages },
     uTint: { value: tints },
   };
-  const points = new T.Points(
+  const mesh = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
       uniforms,
       transparent: true,
       depthWrite: false,
-      depthTest: false,
+      depthTest,
+      side: T.DoubleSide,
       blending: T.AdditiveBlending,
       vertexShader: `
-        attribute vec3 aInfo;
-        uniform vec4 uPath[${slots}]; uniform float uAge[${slots}]; uniform vec3 uTint[${slots}];
-        uniform float uSize; uniform float uPR;
-        varying float vA; varying vec3 vCol;
-        ${GLSL_SEAT}
+        attribute vec4 aInfo;
+        uniform vec3 uFrom[${slots}]; uniform vec4 uTo[${slots}];
+        uniform float uAge[${slots}]; uniform vec3 uTint[${slots}];
+        uniform vec2 uFrame;
+        varying float vA; varying float vSide; varying vec3 vCol;
+        vec3 climb(vec3 a, vec3 b, float k) {
+          float e = 1.0 - pow(1.0 - clamp(k, 0.0, 1.0), 1.8);
+          vec3 bend = mix(a, b, 0.6) + vec3(0.0, 0.28 * length(b - a) * 0.5, 0.0);
+          return mix(mix(a, bend, e), mix(bend, b, e), e);
+        }
+        vec3 fall(vec3 c, vec3 d, float r, float q) {
+          q = max(q, 0.0);
+          return c + d * r * (1.0 - exp(-q * 5.5)) - vec3(0.0, r * 0.62 * q * q, 0.0);
+        }
         void main() {
           int s = int(aInfo.x + 0.5);
-          vec4 path = uPath[s];
-          float age = uAge[s], seed = aInfo.y, tail = aInfo.z;
-          vec3 from = seat(path.xy, 5.6), to = seat(path.zw, 5.6);
-          vec3 pos; float size; float hot;
+          float seed = aInfo.y, v = aInfo.z, age = uAge[s];
+          vec3 a = uFrom[s]; vec4 b = uTo[s];
+          vec3 p; vec3 ahead; float width;
           if (age < ${FLIGHT}) {
-            float muzzle = step(0.72, seed);
-            /* The comet: its sparks trail behind the head and shed sideways. */
-            float lag = seed / 0.72 * 0.34 + tail * 0.03;
-            float k = clamp(age / ${FLIGHT} - lag, 0.0, 1.0);
-            float e = 1.0 - pow(1.0 - k, 1.7);
-            vec3 bend = mix(from, to, 0.55) + vec3(0.0, 0.32 * uSize, 0.0);
-            vec3 comet = mix(mix(from, bend, e), mix(bend, to, e), e);
-            comet += position * 0.09 * uSize * lag * 2.0 - vec3(0.0, 0.25 * uSize * lag * lag, 0.0);
-            /* The muzzle: a small fountain where it left the logo. */
-            float m = clamp(age / 0.75, 0.0, 1.0);
-            vec3 burst = from + position * 0.34 * uSize * (1.0 - exp(-m * 4.0) - tail * 0.12);
-            burst.y -= 0.16 * uSize * m * m;
-            pos = mix(comet, burst, muzzle);
-            float trail = (1.0 - lag * 2.2) * step(0.001, k) * step(tail, 0.45);
-            vA = mix(max(0.0, trail), (1.0 - m) * (1.0 - tail), muzzle);
-            hot = 1.0 - lag * 2.0;
-            size = mix(6.4 - 9.0 * lag, 4.4, muzzle);
+            /* One spark climbs as the comet; the rest wait for the burst. */
+            float k = age / ${FLIGHT};
+            float t = max(0.0, k - v * 0.34 * (1.0 - k * 0.5));
+            p = climb(a, b.xyz, t);
+            ahead = climb(a, b.xyz, t + 0.01);
+            vA = step(seed, 0.001) * pow(1.0 - v, 1.6) * smoothstep(0.0, 0.1, k) * 0.9;
+            width = 2.6 * (1.0 - 0.6 * v);
+            vCol = mix(vec3(1.0, 0.96, 0.88), uTint[s], v);
           } else {
-            float b = (age - ${FLIGHT}) / ${BLOOM};
-            float q = max(0.0, b - tail * 0.05 * (1.0 - b));
-            pos = to + position * 0.95 * uSize * (1.0 - exp(-q * 5.0));
-            pos.y -= 0.34 * uSize * q * q;
-            float dim = b < 1.0 ? 1.0 - b * b : 0.0;
-            float glitter = mix(1.0, 0.45 + 0.55 * sin(age * 9.0 + seed * 60.0), smoothstep(0.35, 0.8, b));
-            vA = dim * glitter * (1.0 - tail) * smoothstep(0.0, 0.05, b);
-            hot = 1.0 - smoothstep(0.0, 0.3, b);
-            size = 7.5 - 3.6 * tail;
+            float q = (age - ${FLIGHT}) / ${BLOOM} / (0.82 + 0.18 * fract(seed * 91.7));
+            float t = max(0.0, q - v * (0.05 + 0.2 * smoothstep(0.0, 0.5, q)));
+            p = fall(b.xyz, position, b.w, t);
+            ahead = fall(b.xyz, position, b.w, t + 0.004);
+            float life = q < 1.0 ? pow(1.0 - q, 1.25) : 0.0;
+            float ember = 0.75 + 0.25 * sin(age * 7.0 + seed * 80.0);
+            vA = life * pow(1.0 - v, 1.5) * mix(1.0, ember, smoothstep(0.3, 0.6, q));
+            width = mix(2.3, 1.3, q) * (1.0 - 0.55 * v);
+            /* White at the break, then the tint, then the last of the heat. */
+            vCol = mix(vec3(1.0, 0.97, 0.9), uTint[s], smoothstep(0.02, 0.2, q + v * 0.12));
+            vCol = mix(vCol, vec3(0.86, 0.5, 0.2), smoothstep(0.45, 1.0, q) * 0.6);
           }
-          vCol = mix(uTint[s], vec3(1.0, 0.97, 0.9), clamp(hot, 0.0, 1.0) * 0.55);
-          gl_Position = projectionMatrix * vec4(pos, 1.0);
-          gl_PointSize = max(1.0, size) * uPR;
+          vec4 c0 = projectionMatrix * vec4(p, 1.0);
+          vec4 c1 = projectionMatrix * vec4(ahead, 1.0);
+          vec2 run = (c1.xy / c1.w - c0.xy / c0.w) * uFrame;
+          run = length(run) > 1e-4 ? normalize(run) : vec2(0.0, 1.0);
+          /* Four widths across, most of it soft glow around a thin core. */
+          c0.xy += vec2(-run.y, run.x) * aInfo.w * width * 4.0 / uFrame * c0.w;
+          if (vA < 0.004) c0 = vec4(2.0, 2.0, 2.0, 1.0);
+          vSide = aInfo.w;
+          gl_Position = c0;
         }`,
       fragmentShader: `
-        uniform float uOpacity; varying float vA; varying vec3 vCol;
+        uniform float uOpacity;
+        varying float vA; varying float vSide; varying vec3 vCol;
         void main() {
-          float r = length(gl_PointCoord - 0.5) * 2.0;
-          gl_FragColor = vec4(vCol, (1.0 - smoothstep(0.2, 1.0, r)) * vA * uOpacity);
+          float core = exp(-vSide * vSide * 26.0);
+          float glow = 0.26 * exp(-vSide * vSide * 4.5) * (1.0 - vSide * vSide);
+          gl_FragColor = vec4(mix(vCol, vec3(1.0), core * 0.25), (core + glow) * vA * uOpacity);
         }`,
     }),
   );
-  points.frustumCulled = false; // its positions are directions, not places
-  points.renderOrder = 3;
-  scene.add(points);
+  mesh.frustumCulled = false; // its positions are directions, not places
+  mesh.renderOrder = 3;
+  scene.add(mesh);
 
   let slot = 0;
-  let side = 1;
-  let next = 1.2;
-  let opening = 5; // the first few come quicker, as a welcome
-  const update = (dt: number, opacity: number, narrow: boolean, logo: () => Logo | null) => {
-    uniforms.uOpacity.value = opacity;
-    uniforms.uSize.value = narrow ? 0.72 : 1;
-    points.visible = opacity > 0.02;
-    if (!points.visible) return;
-    for (let i = 0; i < slots; i++) ages[i] += dt;
-    next -= dt;
-    if (next > 0) return;
-    const box = logo();
-    if (box) {
-      // Anywhere along the logo's foot and right edge, to either side of centre.
-      const along = Math.random();
-      side = -side;
-      paths[slot].set(
-        box.x + (box.w * (along * 2 - 1)) / 2,
-        box.y - box.h * (0.3 + 0.3 * Math.random()),
-        side * (0.06 + 0.24 * Math.random()),
-        -0.1 + 0.42 * Math.random(),
-      );
+  return {
+    clear: () => ages.fill(99),
+    launch(a: Three.Vector3, b: Three.Vector3, radius: number, tint: number) {
+      from[slot].copy(a);
+      to[slot].set(b.x, b.y, b.z, radius);
+      tints[slot].setHex(tint);
       ages[slot] = 0;
-      tints[slot].setHex(TINTS[(Math.random() * TINTS.length) | 0]);
       slot = (slot + 1) % slots;
-    }
-    if (opening > 0) opening--;
-    next = opening > 0 ? 0.75 : 2.2 + Math.random() * 1.4;
+    },
+    step(dt: number, opacity: number, width: number, height: number) {
+      uniforms.uOpacity.value = opacity;
+      uniforms.uFrame.value.set(width, height);
+      for (let i = 0; i < slots; i++) ages[i] += dt;
+      mesh.visible = opacity > 0.02 && ages.some((age) => age < FLIGHT + BLOOM);
+    },
   };
-  return { update };
 }
 
 /** The logo's centre and size, in ndc. */
 type Logo = { x: number; y: number; w: number; h: number };
 
+type Frame = {
+  /** How far the globe has arrived, and how far the hero has let go. */
+  reveal: number;
+  leaving: number;
+  /** How gathered the year is. */
+  year: number;
+  /** The globe's own rotation. */
+  yaw: number;
+  width: number;
+  height: number;
+};
+
 export function createNewYearGlobe(
   T: THREE,
   scene: Three.Scene,
   group: Three.Group,
+  camera: Three.PerspectiveCamera,
   worldR: number,
-  { coarse, pixelRatio }: { coarse: boolean; pixelRatio: number },
+  { coarse, pixelRatio, logo }: { coarse: boolean; pixelRatio: number; logo: () => Logo | null },
 ) {
   const midnight = createMidnight(T, group, pixelRatio);
-  const show = createFireworks(T, scene, 5, coarse ? 44 : 72, pixelRatio);
-  show.uniforms.uR.value = worldR;
-  const rockets = createRockets(T, scene, 5, coarse ? 48 : 90, pixelRatio);
+  const sparks = coarse ? 46 : 84;
+  const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true });
+  const front = createFireworks(T, scene, { slots: 5, sparks, depthTest: false });
+  const a = new T.Vector3();
+  const b = new T.Vector3();
 
+  /* ---- Rockets from the logo ---- */
+  // Seats a point of the frame in view space, view offset included.
+  const seat = (v: Three.Vector3, x: number, y: number, d: number) => {
+    const m = camera.projectionMatrix.elements;
+    return v.set(((x + m[8]) * d) / m[0], ((y + m[9]) * d) / m[5], -d);
+  };
+  let queue = 3; // the welcome
+  let wait = 1.1;
+  let shot = 0;
+  let quiet = 0;
+  let written = false;
+  const fire = (narrow: boolean) => {
+    const box = logo();
+    if (!box) return;
+    const [x, y] = MIDDLE[shot % MIDDLE.length];
+    seat(a, box.x + box.w * (Math.random() - 0.3) * 0.8, box.y - box.h * 0.5, 5.6);
+    seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
+    front.launch(a, b, narrow ? 0.62 : 1.02, TINTS[shot % TINTS.length]);
+    shot++;
+  };
+  const salute = (count: number) => {
+    if (queue > 0) return;
+    queue = count;
+    wait = 0;
+  };
+
+  /* ---- Midnight, and the volley over Addis Ababa ---- */
   let running = false;
   let lon = 0; // degrees, unwrapped, always falling
+  let volley = -1;
   let next = 0;
-  let volley = 0;
 
-  /**
-   * `reveal` is how far the globe has arrived, `leaving` how far the hero has
-   * let go, `yaw` the globe's own rotation, `center` its place, `narrow` whether it fills the
-   * frame's width, `logo` finds the header's logo.
-   */
-  const update = (
-    dt: number,
-    { reveal, leaving, yaw, center, narrow, logo }: {
-      reveal: number;
-      leaving: number;
-      yaw: number;
-      center: Three.Vector3;
-      narrow: boolean;
-      logo: () => Logo | null;
-    },
-  ) => {
-    const lit = reveal * (1 - leaving);
+  const update = (dt: number, { reveal, leaving, year, yaw, width, height }: Frame) => {
+    const narrow = width < height;
+
+    const open = clamp01(1 - reveal * 2.5);
+    front.step(dt, open, width, height);
+    if (year > 0.97 !== written) {
+      written = !written;
+      if (written) salute(3);
+    }
+    wait -= dt;
+    quiet = queue > 0 ? 0 : quiet + dt;
+    if (quiet > 9 && open === 1) salute(1);
+    if (queue > 0 && wait <= 0 && open > 0.5) {
+      fire(narrow);
+      queue--;
+      wait = 0.5;
+    }
+
     midnight.uOpacity.value = reveal;
-    rockets.update(dt, clamp01(1 - reveal * 2.5), narrow, logo);
-    show.uniforms.uOpacity.value = lit;
-    show.points.visible = lit > 0.02;
-    show.uniforms.uCenter.value.copy(center);
-
+    over.step(dt, reveal * (1 - leaving), width, height);
     if (reveal < 0.3) {
       running = false;
       return;
@@ -491,31 +451,32 @@ export function createNewYearGlobe(
       // Every arrival starts the show again, with midnight on its way in.
       running = true;
       lon = -yaw / RAD + MIDNIGHT_LEAD;
-      next = 0.5;
-      volley = 0;
+      volley = -1;
       midnight.uRing.value = 99;
-      for (const shell of show.shells) shell.w = 99;
+      over.clear();
     }
-
     const before = lon;
     lon -= MIDNIGHT_SPEED * dt;
     midnight.uLon.value = (lon % 360) * RAD;
     midnight.uRing.value += dt;
-    for (const shell of show.shells) shell.w += dt;
-
-    const crossed = Math.floor((before - ADDIS[1]) / 360) !== Math.floor((lon - ADDIS[1]) / 360);
-    if (crossed) {
+    if (Math.floor((before - ADDIS[1]) / 360) !== Math.floor((lon - ADDIS[1]) / 360)) {
       midnight.uRing.value = 0;
-      volley = 6;
+      volley = 0;
       next = 0;
     }
+    const spots = narrow ? UPRIGHT : WIDE;
     next -= dt;
-    if (next <= 0) {
-      show.launch(narrow, volley === 6);
-      if (volley > 0) volley--;
-      next = volley > 0 ? 0.85 : 2.4 + Math.random() * 1.2;
+    if (volley >= 0 && volley < spots.length && next <= 0) {
+      const [x, y] = spots[volley];
+      // Behind the globe, whose core hides whatever has not cleared it.
+      const z = -camera.position.z - worldR * 0.3;
+      a.set(group.position.x + x * 0.6 * worldR, group.position.y + y * 0.5 * worldR, z);
+      b.set(group.position.x + x * worldR, group.position.y + y * worldR, z);
+      over.launch(a, b, worldR * (volley ? 0.42 : 0.56), TINTS[volley % TINTS.length]);
+      volley++;
+      next = 0.6;
     }
   };
 
-  return { update };
+  return { update, salute: () => salute(1) };
 }

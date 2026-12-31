@@ -16,6 +16,7 @@ import {
 } from '@/content/navigation';
 import { Container } from './container';
 import { ZareLogo } from './logo';
+import { NewYearLogo } from './new-year-logo';
 import { SantaHat } from './santa-hat';
 
 /** How long an open panel survives the pointer leaving it. Long enough to
@@ -261,6 +262,7 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
           <Link href="/" className="relative text-on-dark-strong no-underline">
             <ZareLogo className="h-10 w-auto md:h-11 short:h-9" />
             <SantaHat />
+            <NewYearLogo />
           </Link>
 
           <nav aria-label="Main" className="ml-auto hidden items-center lg:flex">
