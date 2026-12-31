@@ -219,7 +219,14 @@ const UPRIGHT: Spots = [[0, 1.3], [-0.62, 1.16], [0.62, 1.18], [-0.3, 1.42], [0.
 const MIDDLE: Spots = [[-0.27, 0.12], [0.29, 0.24], [0.02, 0.4]];
 const TINTS = [GOLD, 0x6fe6ea, 0xffe3ad];
 
-const BLOOM = 3.2;
+/** A shell's life in seconds, and how sharply it opens. */
+const BLOOM = { life: 3.2, snap: 5.5 };
+/** The three over the copy: open in under half a second, gone in two. */
+const QUICK = { life: 1.9, snap: 10 };
+/** They go off as one set, left, right, top, and the set comes round again once
+ *  the sky has been clear for a while. Seconds. */
+const SET = { lead: 0.8, gap: 0.3, every: 6 };
+const SET_LASTS = SET.gap * (MIDDLE.length - 1) + QUICK.life;
 
 const GLSL_TURN = `
   float turn(float a) { return mod(mod(a, ${TAU}) + ${TAU}, ${TAU}); }`;
@@ -329,7 +336,13 @@ function createMidnight(T: THREE, group: Three.Group, pr: number) {
 function createFireworks(
   T: THREE,
   scene: Three.Scene,
-  { slots, sparks, depthTest, pr }: { slots: number; sparks: number; depthTest: boolean; pr: number },
+  { slots, sparks, depthTest, pr, bloom }: {
+    slots: number;
+    sparks: number;
+    depthTest: boolean;
+    pr: number;
+    bloom: typeof BLOOM;
+  },
 ) {
   const STEPS = 9;
   const dir: number[] = [];
@@ -385,7 +398,7 @@ function createFireworks(
         varying float vA; varying float vSide; varying vec3 vCol;
         vec3 fall(vec3 c, vec3 d, float r, float q) {
           q = max(q, 0.0);
-          return c + d * r * (1.0 - exp(-q * 5.5)) - vec3(0.0, r * 0.62 * q * q, 0.0);
+          return c + d * r * (1.0 - exp(-q * ${bloom.snap.toFixed(1)})) - vec3(0.0, r * 0.62 * q * q, 0.0);
         }
         void main() {
           int s = int(aInfo.x + 0.5);
@@ -393,7 +406,7 @@ function createFireworks(
           vec4 b = uTo[s];
           vec3 p; vec3 ahead; float width;
           {
-            float q = age / ${BLOOM} / (0.82 + 0.18 * fract(seed * 91.7));
+            float q = age / ${bloom.life.toFixed(2)} / (0.82 + 0.18 * fract(seed * 91.7));
             float t = max(0.0, q - v * (0.05 + 0.2 * smoothstep(0.0, 0.5, q)));
             /* A tight heart in warm white inside the wide shell. */
             float heart = step(fract(seed * 47.13), 0.3);
@@ -482,7 +495,7 @@ function createFireworks(
       uniforms.uOpacity.value = opacity;
       uniforms.uFrame.value.set(width, height);
       for (let i = 0; i < slots; i++) ages[i] += dt;
-      mesh.visible = opacity > 0.02 && ages.some((age) => age < BLOOM);
+      mesh.visible = opacity > 0.02 && ages.some((age) => age < bloom.life);
     },
   };
 }
@@ -698,8 +711,10 @@ export function createNewYearGlobe(
   const midnight = createMidnight(T, group, pixelRatio);
   const deliveries = createDeliveries(T, group, arcs, { coarse, pr: pixelRatio });
   const sparks = coarse ? 56 : 110;
-  const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true, pr: pixelRatio });
-  const front = createFireworks(T, scene, { slots: 6, sparks, depthTest: false, pr: pixelRatio });
+  const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true, pr: pixelRatio, bloom: BLOOM });
+  const front = createFireworks(T, scene, {
+    slots: MIDDLE.length, sparks, depthTest: false, pr: pixelRatio, bloom: QUICK,
+  });
   const b = new T.Vector3();
 
   /* ---- Fireworks over the resting copy ---- */
@@ -708,25 +723,17 @@ export function createNewYearGlobe(
     const m = camera.projectionMatrix.elements;
     return v.set(((x + m[8]) * d) / m[0], ((y + m[9]) * d) / m[5], -d);
   };
-  let queue = 3; // the welcome
-  let wait = 1.1;
+  let set = -SET.lead; // seconds into the set; below zero it is still to come
   let shot = 0;
-  let quiet = 0;
-  const fire = (narrow: boolean) => {
-    const [x, y] = MIDDLE[shot % MIDDLE.length];
-    seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
-    front.burst(b, narrow ? 0.62 : 1.02, TINTS[shot % TINTS.length]);
-    shot++;
-  };
   let globeUp = false;
+  /** Something to celebrate: the volley round the globe when it is up, or else
+   *  the set over the copy now, unless it is already going off. */
   const salute = (count = 1) => {
     if (globeUp) {
       if (count > 1 && volley < 0) volley = next = 0;
-      return;
+    } else if (set > SET_LASTS) {
+      set = shot = 0;
     }
-    if (queue > 0) return;
-    queue = count;
-    wait = 0;
   };
 
   /* ---- Midnight, and the volley over Addis Ababa ---- */
@@ -740,13 +747,19 @@ export function createNewYearGlobe(
 
     const open = clamp01(1 - reveal * 2.5);
     front.step(dt, open, width, height);
-    wait -= dt;
-    quiet = queue > 0 ? 0 : quiet + dt;
-    if (quiet > 9 && open === 1) salute(1);
-    if (queue > 0 && wait <= 0 && open > 0.5) {
-      fire(narrow);
-      queue--;
-      wait = 0.5;
+    if (open < 1) {
+      // Coming back to the copy starts it from the top.
+      set = -SET.lead;
+      shot = 0;
+    } else {
+      set += dt;
+      if (set > SET.every) set = shot = 0;
+      if (shot < MIDDLE.length && set >= shot * SET.gap) {
+        const [x, y] = MIDDLE[shot];
+        seat(b, x * (narrow ? 1.7 : 1), y, 5.6);
+        front.burst(b, narrow ? 0.62 : 1.02, TINTS[shot]);
+        shot++;
+      }
     }
 
     midnight.uOpacity.value = reveal;
