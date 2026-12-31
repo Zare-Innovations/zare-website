@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { currentSeason, isChristmasSeason } from './season';
+import { currentSeason, incomingYear, isChristmasSeason } from './season';
 
 const at = (iso: string) => currentSeason(new Date(iso));
 
@@ -29,6 +29,13 @@ describe('the seasons', () => {
     expect(at('2027-07-07T12:00:00Z')).toBe(null);
     expect(at('2027-12-25T12:00:00Z')).toBe('christmas');
     expect(at('2028-01-01T12:00:00Z')).toBe('new-year');
+  });
+
+  it('welcomes the same year on both sides of midnight', () => {
+    expect(incomingYear(new Date('2026-12-27T00:00:00+03:00'))).toBe(2027);
+    expect(incomingYear(new Date('2026-12-31T23:59:59+03:00'))).toBe(2027);
+    expect(incomingYear(new Date('2027-01-01T00:00:00+03:00'))).toBe(2027);
+    expect(incomingYear(new Date('2027-12-31T12:00:00Z'))).toBe(2028);
   });
 
   it('counts only Christmas as Christmas', () => {

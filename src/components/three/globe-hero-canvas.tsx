@@ -2,7 +2,7 @@
 
 import { createElement, useEffect, useRef, useState } from 'react';
 
-import { isChristmasSeason } from '@/lib/season';
+import { currentSeason, incomingYear } from '@/lib/season';
 
 /** Element API exposed by globe-write.js once the custom element is defined. */
 type GlobeElement = HTMLElement & {
@@ -129,7 +129,7 @@ export function GlobeHeroCanvas({
   const [ready, setReady] = useState(false);
   const [lit, setLit] = useState(false);
   // Nothing renders until `ready`, so this cannot cause a hydration mismatch.
-  const [festive] = useState(() => isChristmasSeason());
+  const [season] = useState(() => currentSeason());
   const elRef = useRef<GlobeElement | null>(null);
 
   useEffect(() => {
@@ -373,7 +373,8 @@ export function GlobeHeroCanvas({
     speed: String(speed),
     scale: String(scale),
     'data-lit': String(lit),
-    'data-festive': String(festive),
+    'data-festive': String(season === 'christmas'),
+    'data-year': season === 'new-year' ? String(incomingYear()) : undefined,
     'aria-hidden': 'true',
     class: className,
   });
