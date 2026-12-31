@@ -16,6 +16,7 @@ import {
 } from '@/content/navigation';
 import { Container } from './container';
 import { ZareLogo } from './logo';
+import { NewYearBalloons } from './new-year-balloons';
 import { NewYearLogo } from './new-year-logo';
 import { SantaHat } from './santa-hat';
 
@@ -264,6 +265,7 @@ export function Header({ solid = false }: { solid?: boolean } = {}) {
             <SantaHat />
             <NewYearLogo />
           </Link>
+          <NewYearBalloons />
 
           <nav aria-label="Main" className="ml-auto hidden items-center lg:flex">
             <div

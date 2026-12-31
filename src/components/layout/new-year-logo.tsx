@@ -3,7 +3,6 @@
 import { useEffect, useRef } from 'react';
 
 import { useSeason } from '@/components/motion/use-season';
-import { incomingYear } from '@/lib/season';
 
 import { Z_PATH, ZareLogo } from './logo';
 
@@ -62,8 +61,7 @@ function Shell({ x, y, r, at, tint, rays }: (typeof SHELLS)[number]) {
 /**
  * The header logo's New Year show, drawn over the logo in its own SVG units:
  * a sparkler runs round the Z, the Z lights gold, shells open around it, and
- * it cools back to teal. The year beside it rolls over from the old one. The
- * mark underneath is never altered. Pointing at the logo replays the show.
+ * it cools back to teal. The mark underneath is never altered. Pointing at the logo replays the show.
  * Decorative; the parent must be positioned.
  */
 export function NewYearLogo() {
@@ -84,8 +82,6 @@ export function NewYearLogo() {
   }, [on]);
 
   if (!on) return null;
-  const next = String(incomingYear());
-  const last = String(incomingYear() - 1);
   const [t0, t1] = TRACE;
 
   return (
@@ -170,20 +166,6 @@ export function NewYearLogo() {
         ))}
       </svg>
 
-      <span className="logo-year absolute left-full top-1/2 ml-4 flex items-center font-display font-semibold">
-        {[...next].map((digit, i) => (
-          <span key={i} className="logo-year-digit">
-            {digit === last[i] ? (
-              digit
-            ) : (
-              <span className="logo-year-roll">
-                <span>{last[i]}</span>
-                <span>{digit}</span>
-              </span>
-            )}
-          </span>
-        ))}
-      </span>
     </span>
   );
 }
