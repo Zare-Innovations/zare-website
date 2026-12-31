@@ -4,9 +4,10 @@ import type * as Three from 'three';
  * The New Year dress of the hero: rockets from the logo; the year, which the
  * particle field writes on the sphere as it builds it, and which lifts off as
  * the globe arrives; and on that globe, midnight travelling west with cities
- * lighting up behind it and a volley when it reaches Addis Ababa. Fireworks
- * answer something (arriving, the year closing, midnight at home, a pointer on
- * the logo); they never run as wallpaper. globe-write.js owns the scene and
+ * lighting up behind it and a volley when it reaches Addis Ababa, while rockets
+ * fly the delivery arcs and open where they land. Fireworks answer something
+ * (arriving, the year closing, midnight at home, a delivery, a pointer on the
+ * logo); they never run as wallpaper. globe-write.js owns the scene and
  * calls `update` once a frame.
  */
 
@@ -478,15 +479,207 @@ type Frame = {
   height: number;
 };
 
+/**
+ * The delivery arcs' lights as rockets: each leaves Addis Ababa, draws its
+ * tail along the arc and opens over the place it lands on, up and away from the
+ * ground there. They take turns, so the globe is never all alight. Lives in
+ * the globe's own space, so it turns with it and the core hides the far side.
+ */
+function createDeliveries(
+  T: THREE,
+  group: Three.Group,
+  arcs: Three.QuadraticBezierCurve3[],
+  { coarse, pr }: { coarse: boolean; pr: number },
+) {
+  const FLY = 2.3;
+  const OPEN = 2.1;
+  const TURN = Math.max(FLY + OPEN, arcs.length * 1.15); // one round, in seconds
+  const STEPS = 9;
+  const sparks = coarse ? 34 : 60;
+  const n = arcs.length;
+  const dir: number[] = [];
+  const info: number[] = []; // arc, seed, place along the ribbon, side
+  const index: number[] = [];
+  const side = new T.Vector3();
+  const over = new T.Vector3();
+  const d = new T.Vector3();
+  arcs.forEach((arc, s) => {
+    const up = arc.v2.clone().normalize();
+    side.set(0, 1, 0).cross(up).normalize();
+    over.crossVectors(up, side);
+    for (let i = 0; i < sparks; i++) {
+      // Even over the dome that stands on the ground there.
+      const y = 0.08 + 0.92 * ((i + 0.5) / sparks);
+      const r = Math.sqrt(1 - y * y);
+      const a = i * 2.39996;
+      d.copy(up).multiplyScalar(y)
+        .addScaledVector(side, Math.cos(a) * r)
+        .addScaledVector(over, Math.sin(a) * r)
+        .multiplyScalar(0.8 + 0.2 * Math.random());
+      for (let k = 0; k <= STEPS; k++) {
+        const at = dir.length / 3;
+        for (const edge of [-1, 1]) {
+          dir.push(d.x, d.y, d.z);
+          info.push(s, i / sparks, k / STEPS, edge);
+        }
+        if (k < STEPS) index.push(at, at + 1, at + 2, at + 1, at + 3, at + 2);
+      }
+    }
+  });
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(dir, 3));
+  geometry.setAttribute('aInfo', new T.Float32BufferAttribute(info, 4));
+  geometry.setIndex(index);
+
+  const uniforms = {
+    uOpacity: { value: 0 },
+    uFrame: { value: new T.Vector2(1, 1) },
+    uPR: { value: pr },
+    uAge: { value: new Array<number>(n).fill(99) },
+    uHome: { value: arcs[0].v0 },
+    uMid: { value: arcs.map((arc) => arc.v1) },
+    uEnd: { value: arcs.map((arc) => arc.v2) },
+    uTint: { value: arcs.map((_, i) => new T.Color(TINTS[i % TINTS.length])) },
+  };
+  const shared = `
+    uniform vec3 uHome; uniform vec3 uMid[${n}]; uniform vec3 uEnd[${n}];
+    uniform float uAge[${n}]; uniform vec3 uTint[${n}];
+    uniform vec2 uFrame; uniform float uPR;
+    varying float vA; varying vec3 vCol;`;
+  const look = { transparent: true, depthWrite: false, blending: T.AdditiveBlending };
+  const trails = new T.Mesh(
+    geometry,
+    new T.ShaderMaterial({
+      ...look,
+      uniforms,
+      side: T.DoubleSide,
+      vertexShader: `
+        ${shared}
+        attribute vec4 aInfo;
+        varying float vSide;
+        vec3 fly(vec3 a, vec3 m, vec3 b, float k) {
+          k = clamp(k, 0.0, 1.0);
+          k = mix(k, k * k * (3.0 - 2.0 * k), 0.6);
+          return mix(mix(a, m, k), mix(m, b, k), k);
+        }
+        vec3 fall(vec3 c, vec3 up, vec3 d, float q) {
+          q = max(q, 0.0);
+          return c + (d * (1.0 - exp(-q * 5.0)) - up * 0.5 * q * q) * 0.38;
+        }
+        void main() {
+          int s = int(aInfo.x + 0.5);
+          float seed = aInfo.y, v = aInfo.z, age = uAge[s];
+          vec3 m = uMid[s]; vec3 b = uEnd[s]; vec3 up = normalize(b);
+          vec3 p; vec3 ahead; float width;
+          if (age < ${FLY.toFixed(2)}) {
+            float k = age / ${FLY.toFixed(2)};
+            float t = max(0.0, k - v * 0.3);
+            p = fly(uHome, m, b, t);
+            ahead = fly(uHome, m, b, t + 0.01);
+            vA = age < 0.0 ? 0.0 : step(seed, 0.001) * pow(1.0 - v, 1.5) * smoothstep(0.0, 0.08, k);
+            width = 3.6 * (1.0 - 0.65 * v);
+            vCol = mix(vec3(1.0, 0.96, 0.88), uTint[s], smoothstep(0.0, 0.5, v));
+          } else {
+            float q = (age - ${FLY.toFixed(2)}) / ${OPEN.toFixed(2)} / (0.8 + 0.2 * fract(seed * 91.7));
+            float t = max(0.0, q - v * (0.05 + 0.2 * smoothstep(0.0, 0.5, q)));
+            float heart = step(fract(seed * 47.13), 0.3);
+            vec3 way = position * mix(1.0, 0.45, heart);
+            p = fall(b, up, way, t);
+            ahead = fall(b, up, way, t + 0.004);
+            float ember = 0.75 + 0.25 * sin(age * 9.0 + seed * 80.0);
+            vA = (q < 1.0 ? pow(1.0 - q, 1.2) : 0.0) * pow(1.0 - v, 1.4)
+              * mix(1.0, ember, smoothstep(0.3, 0.6, q));
+            width = mix(2.1, 1.2, q) * (1.0 - 0.5 * v);
+            vCol = mix(vec3(1.0, 0.97, 0.9), mix(uTint[s], vec3(1.0, 0.86, 0.62), heart),
+              smoothstep(0.02, 0.22, q + v * 0.12));
+          }
+          mat4 view = projectionMatrix * modelViewMatrix;
+          vec4 c0 = view * vec4(p, 1.0);
+          vec4 c1 = view * vec4(ahead, 1.0);
+          vec2 run = (c1.xy / c1.w - c0.xy / c0.w) * uFrame;
+          run = length(run) > 1e-4 ? normalize(run) : vec2(0.0, 1.0);
+          c0.xy += vec2(-run.y, run.x) * aInfo.w * width * 4.0 / uFrame * c0.w;
+          if (vA < 0.004) c0 = vec4(2.0, 2.0, 2.0, 1.0);
+          vSide = aInfo.w;
+          gl_Position = c0;
+        }`,
+      fragmentShader: `
+        uniform float uOpacity;
+        varying float vA; varying float vSide; varying vec3 vCol;
+        void main() {
+          float core = exp(-vSide * vSide * 26.0);
+          float glow = 0.26 * exp(-vSide * vSide * 4.5) * (1.0 - vSide * vSide);
+          gl_FragColor = vec4(mix(vCol, vec3(1.0), core * 0.25), (core + glow) * vA * uOpacity);
+        }`,
+    }),
+  );
+  /* The glow a landing throws on the globe. */
+  const flash = new T.Points(
+    new T.BufferGeometry()
+      .setAttribute('position', new T.Float32BufferAttribute(new Array(n * 3).fill(0), 3))
+      .setAttribute('aSlot', new T.Float32BufferAttribute(arcs.map((_, i) => i), 1)),
+    new T.ShaderMaterial({
+      ...look,
+      uniforms,
+      vertexShader: `
+        ${shared}
+        attribute float aSlot;
+        void main() {
+          int s = int(aSlot + 0.5);
+          float t = uAge[s] - ${FLY.toFixed(2)};
+          vA = t > 0.0 ? smoothstep(0.0, 0.05, t) * exp(-t * 3.2) * 0.6 : 0.0;
+          vCol = mix(vec3(1.0, 0.95, 0.85), uTint[s], 0.45);
+          vec4 mv = modelViewMatrix * vec4(uEnd[s] * 1.03, 1.0);
+          float r = length(modelViewMatrix[0].xyz) * 0.42;
+          gl_Position = projectionMatrix * mv;
+          gl_PointSize = min(300.0, r * projectionMatrix[1][1] / -mv.z * uFrame.y) * uPR;
+        }`,
+      fragmentShader: `
+        uniform float uOpacity; varying float vA; varying vec3 vCol;
+        void main() {
+          float r = length(gl_PointCoord - 0.5) * 2.0;
+          gl_FragColor = vec4(vCol, exp(-r * r * 5.0) * max(0.0, 1.0 - r) * vA * uOpacity);
+        }`,
+    }),
+  );
+  for (const part of [trails, flash]) {
+    part.frustumCulled = false; // positions are directions, not places
+    part.renderOrder = 3;
+    group.add(part);
+  }
+
+  let clock = 0;
+  return {
+    step(dt: number, opacity: number, width: number, height: number) {
+      // Every arrival starts again from Addis Ababa.
+      clock = opacity < 0.3 ? 0 : clock + dt;
+      trails.visible = flash.visible = opacity >= 0.3;
+      uniforms.uOpacity.value = opacity;
+      uniforms.uFrame.value.set(width, height);
+      arcs.forEach((_, i) => {
+        const age = clock - (i / n) * TURN;
+        uniforms.uAge.value[i] = age < 0 ? -1 : age % TURN;
+      });
+    },
+  };
+}
+
 export function createNewYearGlobe(
   T: THREE,
   scene: Three.Scene,
   group: Three.Group,
   camera: Three.PerspectiveCamera,
   worldR: number,
-  { coarse, pixelRatio, logo }: { coarse: boolean; pixelRatio: number; logo: () => Logo | null },
+  { coarse, pixelRatio, logo, arcs }: {
+    coarse: boolean;
+    pixelRatio: number;
+    logo: () => Logo | null;
+    /** The delivery arcs, each from Addis Ababa. */
+    arcs: Three.QuadraticBezierCurve3[];
+  },
 ) {
   const midnight = createMidnight(T, group, pixelRatio);
+  const deliveries = createDeliveries(T, group, arcs, { coarse, pr: pixelRatio });
   const sparks = coarse ? 56 : 110;
   const over = createFireworks(T, scene, { slots: 5, sparks, depthTest: true, pr: pixelRatio });
   const front = createFireworks(T, scene, { slots: 6, sparks, depthTest: false, pr: pixelRatio });
@@ -561,6 +754,7 @@ export function createNewYearGlobe(
     }
 
     midnight.uOpacity.value = reveal;
+    deliveries.step(dt, reveal, width, height);
     over.step(dt, reveal * (1 - leaving), width, height);
     if (reveal < 0.3) {
       running = false;
