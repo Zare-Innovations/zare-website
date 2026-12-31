@@ -1,26 +1,38 @@
 import { describe, expect, it } from 'vitest';
 
-import { isChristmasSeason } from './season';
+import { currentSeason, isChristmasSeason } from './season';
 
-const at = (iso: string) => isChristmasSeason(new Date(iso));
+const at = (iso: string) => currentSeason(new Date(iso));
 
-describe('the Christmas season', () => {
-  it('opens at midnight on 1 December in Addis Ababa', () => {
-    expect(at('2026-11-30T23:59:59+03:00')).toBe(false);
-    expect(at('2026-12-01T00:00:00+03:00')).toBe(true);
+describe('the seasons', () => {
+  it('opens Christmas at midnight on 1 December in Addis Ababa', () => {
+    expect(at('2026-11-30T23:59:59+03:00')).toBe(null);
+    expect(at('2026-12-01T00:00:00+03:00')).toBe('christmas');
   });
 
-  it('runs across the new year', () => {
-    expect(at('2026-12-25T12:00:00Z')).toBe(true);
-    expect(at('2027-01-01T00:00:00Z')).toBe(true);
+  it('hands over to New Year when 26 December ends', () => {
+    expect(at('2026-12-26T23:59:59+03:00')).toBe('christmas');
+    expect(at('2026-12-27T00:00:00+03:00')).toBe('new-year');
   });
 
-  it('closes when Genna ends in Addis Ababa', () => {
-    expect(at('2027-01-07T23:59:59+03:00')).toBe(true);
-    expect(at('2027-01-08T00:00:00+03:00')).toBe(false);
+  it('keeps New Year up across midnight on 31 December', () => {
+    expect(at('2026-12-31T23:59:59+03:00')).toBe('new-year');
+    expect(at('2027-01-01T00:00:00+03:00')).toBe('new-year');
   });
 
-  it('is off for the rest of the year', () => {
-    expect(at('2027-07-07T12:00:00Z')).toBe(false);
+  it('closes New Year when 5 January ends', () => {
+    expect(at('2027-01-05T23:59:59+03:00')).toBe('new-year');
+    expect(at('2027-01-06T00:00:00+03:00')).toBe(null);
+  });
+
+  it('is off for the rest of the year and repeats the next', () => {
+    expect(at('2027-07-07T12:00:00Z')).toBe(null);
+    expect(at('2027-12-25T12:00:00Z')).toBe('christmas');
+    expect(at('2028-01-01T12:00:00Z')).toBe('new-year');
+  });
+
+  it('counts only Christmas as Christmas', () => {
+    expect(isChristmasSeason(new Date('2026-12-25T12:00:00Z'))).toBe(true);
+    expect(isChristmasSeason(new Date('2026-12-31T12:00:00Z'))).toBe(false);
   });
 });
