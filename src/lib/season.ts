@@ -34,3 +34,9 @@ export function incomingYear(now: Date = new Date()): number {
 export function isChristmasSeason(now?: Date): boolean {
   return currentSeason(now) === 'christmas';
 }
+
+/** The New Year's first moment on the visitor's own clock, in ms: the year is
+ *  welcomed when it reaches them, not when it reaches Addis Ababa. */
+export function newYearMoment(now: Date = new Date()): number {
+  return new Date(incomingYear(now), 0, 1).getTime();
+}
