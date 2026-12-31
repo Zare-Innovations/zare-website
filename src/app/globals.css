@@ -1232,14 +1232,14 @@ zare-globe-write .globe-label.on {
 
 .new-year-greeting {
   position: absolute;
-  inset-inline: 24px;
-  top: calc(var(--year-foot, 60%) + clamp(14px, 3svh, 32px));
+  left: var(--year-x, 50%);
+  top: calc(var(--year-foot, 60%) + clamp(6px, 2svh, 20px));
   z-index: 3;
-  text-align: center;
+  white-space: nowrap;
   pointer-events: none;
   /* Last in, first out: only once the digits have all but closed. */
   opacity: clamp(0, (var(--hero-year, 0) - 0.8) * 5, 1);
-  transform: translateY(calc((1 - var(--hero-year, 0)) * 28px));
+  transform: translate(-50%, calc((1 - var(--hero-year, 0)) * 20px));
 }
 
 @media (prefers-reduced-motion: reduce) {

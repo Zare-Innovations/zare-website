@@ -47,6 +47,9 @@ type GlobeElement = HTMLElement & {
 const HERO_SVH = 280;
 
 const FORM: readonly [number, number] = [0.06, 0.58];
+/** At New Year the write closes sooner: the year it leaves on the sphere
+ *  stands a moment before the globe comes through. */
+const FORM_YEAR: readonly [number, number] = [0.06, 0.46];
 const CARDS_EXIT: readonly [number, number] = [0.06, 0.22];
 const HEAD_EXIT: readonly [number, number] = [0.12, 0.3];
 /** The reveal window: real globe in, particle shell out into the halo. */
@@ -254,7 +257,8 @@ export function GlobeHeroCanvas({
     let lastDescIn = false;
 
     const applyAt = (p: number) => {
-      el.setFormProgress?.(span(p, FORM[0], FORM[1]));
+      const form = el.dataset.year ? FORM_YEAR : FORM;
+      el.setFormProgress?.(span(p, form[0], form[1]));
       const rev = span(p, REVEAL[0], REVEAL[1]);
       el.setReveal?.(rev);
       el.setHandoff?.(span(p, HANDOFF[0], HANDOFF[1]));

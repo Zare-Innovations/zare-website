@@ -92,6 +92,9 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
      well short of the edge. Clamped on narrow viewports. */
   var ANCHOR = -0.28;
 
+  /* How far round the sphere the New Year's digits reach, in radians. */
+  var YEAR_ARC = 2.1;
+
   var SAMPLES = 257;
   var RING_PTS = 240;
   var FLOW_SPEED = -0.006;
@@ -666,6 +669,20 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         return { x: traj[o], y: traj[o + 1] };
       };
 
+      /* Where the shader's path stands at arrival, k of the way back along the
+         stroke: its own texture walk, in JS. */
+      var landingAt = function (row, k) {
+        var sp = (1 - k * traj[row * SAMPLES * 4 + 2]) * (SAMPLES - 1);
+        var lo = Math.floor(sp), f = sp - lo;
+        var a = (row * SAMPLES + lo) * 4;
+        var b = (row * SAMPLES + Math.min(lo + 1, SAMPLES - 1)) * 4;
+        return {
+          x: traj[a] + (traj[b] - traj[a]) * f,
+          y: traj[a + 1] + (traj[b + 1] - traj[a + 1]) * f,
+          z: traj[a + 3] + (traj[b + 3] - traj[a + 3]) * f
+        };
+      };
+
       /* ---- Land dots, from the mask (the v3 build script, in JS) ------ */
       var mc = document.createElement('canvas');
       mc.width = maskImg.naturalWidth;
@@ -700,6 +717,27 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         if (inRings(geo.ethRings, elon, elat)) ethDots.push([elat, elon]);
       }
 
+      /* New Year: part of the field takes its seats in the year's digits,
+         wrapped on the side of the sphere that faces the camera, so the
+         same stream that writes the sphere writes them. */
+      var digits = null, onFace, offFace, wrap, inkN = 0;
+      if (year) {
+        inkN = Math.round(N * (coarse ? 0.46 : 0.42));
+        digits = yearPoints(year, inkN);
+        wrap = YEAR_ARC / digits.aspect; /* radians to one digit height */
+        onFace = baseInv.clone().multiply(new THREE.Matrix4().makeRotationY(
+          Math.atan2(-gx, camera.position.z)));
+        offFace = onFace.clone().invert();
+        this._touch = createYearTouch(THREE);
+        this._yearDrop = wrap / 2;
+      }
+      var clearOfYear = function (lat, lon) {
+        var p = ll2v(lat, lon, 1);
+        var q = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(offFace);
+        return q.z < 0 || !digits.near(
+          Math.atan2(q.x, q.z) / wrap, Math.asin(Math.max(-1, Math.min(1, q.y))) / wrap);
+      };
+
       /* ---- Particles (the mark's field, targeting the sphere) --------- */
       var DUST_SHARE = 0.42;
       var aLat = new Float32Array(N * 3), aNorm = new Float32Array(N * 3),
@@ -707,7 +745,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           aRow = new Float32Array(N), aSize = new Float32Array(N),
           aBig = new Float32Array(N), aShade = new Float32Array(N),
           aDetach = new Float32Array(N), aPhase = new Float32Array(N),
-          aEth = new Float32Array(N);
+          aEth = new Float32Array(N), aYear = new Float32Array(N * 3);
 
       for (var i = 0; i < N; i++) {
         /* Uniform point on the sphere — the chrysalis is a PLAIN particle
@@ -717,6 +755,12 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           Math.asin(Math.random() * 2 - 1) * 180 / Math.PI,
           Math.random() * 360 - 180
         ];
+        /* Grains of the year sit in it; the rest keep out of it. */
+        var ink = i < inkN;
+        while (digits && !ink && !clearOfYear(d[0], d[1])) {
+          d[0] = Math.asin(Math.random() * 2 - 1) * 180 / Math.PI;
+          d[1] = Math.random() * 360 - 180;
+        }
         aEth[i] = 0;
 
         /* Sub-dot jitter, then back onto the sphere — several particles can
@@ -731,6 +775,22 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         /* Radial normal — breathing and detach push outward. */
         aNorm[i * 3] = jx / GR; aNorm[i * 3 + 1] = jy / GR; aNorm[i * 3 + 2] = jz / GR;
 
+        /* A grain of the year keeps that random normal as the way it leaves
+           for the halo; its seat is on the digits, which stand proud of the
+           sphere. */
+        if (ink) {
+          var yx = digits.points[i * 3], yy2 = digits.points[i * 3 + 1];
+          var ya = yx * wrap, yb = yy2 * wrap;
+          var ys = new THREE.Vector3(
+            Math.cos(yb) * Math.sin(ya), Math.sin(yb), Math.cos(yb) * Math.cos(ya)
+          ).applyMatrix4(onFace);
+          d[0] = Math.asin(ys.y) * 180 / Math.PI;
+          d[1] = Math.atan2(ys.x, ys.z) * 180 / Math.PI;
+          ys.multiplyScalar(GR * (1.05 - 0.05 * digits.points[i * 3 + 2]));
+          jx = ys.x; jy = ys.y; jz = ys.z;
+          aYear[i * 3] = yx; aYear[i * 3 + 1] = yy2; aYear[i * 3 + 2] = 1;
+        }
+
         /* Write order: the fraction of the sweep between LON0 and this
            dot's longitude — the scanner writes meridian by meridian. */
         var t = (((d[1] - LON0) / 360) % 1 + 1) % 1;
@@ -744,7 +804,9 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
            the shader to, out to its own land dot — measured against the
            exact point the shader samples, so pathPoint + lateral is the
            dot, exactly, at arrival. */
-        var lineP = eqAt(tJit);
+        /* Lettering has to land true to the pixel, so at New Year this allows
+           for the braid wave bakeRow leaves in the path's depth. */
+        var lineP = year ? landingAt(row, 1 - tJit) : eqAt(tJit);
         aLat[i * 3] = jx - lineP.x;
         aLat[i * 3 + 1] = jy - lineP.y;
         aLat[i * 3 + 2] = jz - lineP.z;
@@ -770,7 +832,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         aBig[i] = big < 0.02 ? 2.8 : big < 0.10 ? 1.9 : 1.0;
 
         aShade[i] = Math.random();
-        aDetach[i] = Math.random() < 0.03 ? 0.5 + Math.random() : 0.0;
+        aDetach[i] = !ink && Math.random() < 0.03 ? 0.5 + Math.random() : 0.0;
         aPhase[i] = Math.random() * Math.PI * 2;
       }
 
@@ -787,11 +849,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       pg.setAttribute('aPhase', new THREE.BufferAttribute(aPhase, 1));
       pg.setAttribute('aEth', new THREE.BufferAttribute(aEth, 1));
       if (year) {
-        /* Every particle of the field takes a seat in the year. */
-        var digits = yearPoints(year, N);
-        pg.setAttribute('aYear', new THREE.BufferAttribute(digits.points, 3));
-        this._touch = createYearTouch(THREE);
-        this._yearAspect = digits.aspect;
+        pg.setAttribute('aYear', new THREE.BufferAttribute(aYear, 3));
       }
 
       var pmat = new THREE.ShaderMaterial({
@@ -813,13 +871,9 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           uSnow: { value: festive ? 1 : 0 },
           /* Share of the field that falls; the rest is snowbank. */
           uPowder: { value: coarse ? 0.1 : 0.3 },
-          uYear: { value: 0 }, /* how gathered the year is */
-          uYearSize: { value: new THREE.Vector2() }, /* one digit height, ndc */
-          uYearGlow: { value: 0.9 },
           uYearGrain: { value: 1.6 }, /* px, to match the lattice */
           uWake: { value: this._touch ? this._touch.wake : [] },
-          uRipple: { value: this._touch ? this._touch.ripple : { x: 0, y: 0, z: 99 } },
-          uLean: { value: this._touch ? this._touch.lean : { x: 0, y: 0 } }
+          uRipple: { value: this._touch ? this._touch.ripple : { x: 0, y: 0, z: 99 } }
         },
         vertexShader: [
           'attribute vec3 aNorm; attribute vec3 aNoise;',
@@ -831,8 +885,8 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           'uniform float uSnow; uniform float uPowder; varying float vLit;',
           'varying float vShade; varying float vFade; varying float vForm; varying float vRest; varying float vEth; varying float vHalo; varying float vHop;',
           '#ifdef NEW_YEAR',
-          'attribute vec3 aYear; uniform float uYear; uniform vec2 uYearSize; uniform float uYearGlow; uniform float uYearGrain;',
-          'uniform vec3 uWake[4]; uniform vec3 uRipple; uniform vec2 uLean; float vStir;',
+          'attribute vec3 aYear; uniform float uYearGrain;',
+          'uniform vec3 uWake[4]; uniform vec3 uRipple; float stir;',
           GLSL_SEAT,
           '#endif',
           'varying float vYear; varying float vTop;',
@@ -870,6 +924,9 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           '              cos(uTime * 0.06 + aPhase * 1.7) + 0.6 * cos(uTime * 0.11 + aPhase * 3.3),',
           '              sin(uTime * 0.04 + aPhase * 2.3)) * 0.035 * rest;',
           '  float formed = smoothstep(0.96, 1.0, tsp);',
+          '#ifdef NEW_YEAR',
+          '  formed *= 1.0 - aYear.z;', /* the year holds still */
+          '#endif',
           '  pos += aNorm * sin(uTime * 0.5 + aPhase) * 0.006 * formed;',
           '  float dr = max(0.0, sin(uTime * 0.12 + aPhase));',
           '  pos += aNorm * dr * dr * aDetach * 0.10 * formed;',
@@ -880,6 +937,12 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
              against), so the glow is a current, not a printed ring. Gated
              by tsp so nothing lifts that has not first arrived. */
           '  float rv = uReveal * tsp;',
+          '#ifdef NEW_YEAR',
+          /* The year comes apart grain by grain, turning as it goes. */
+          '  float beat = fract(aPhase * 17.3 + aShade * 5.1);',
+          '  rv = mix(rv, clamp((rv - 0.35 * beat) / 0.65, 0.0, 1.0), aYear.z);',
+          '  pos += vec3(sin(aPhase + rv * 4.0), cos(aPhase * 1.3 + rv * 4.0), 0.6) * 0.3 * sin(rv * 3.14159) * aYear.z;',
+          '#endif',
           '  if (rv > 0.001) {',
           '    float hr = 1.12 + fract(aShade * 7.13) * 0.5;',
           '    float ds = step(0.5, fract(aPhase * 0.31831)) * 2.0 - 1.0;',
@@ -930,45 +993,31 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           '      mv.xyz = mix(mv.xyz, still, settle);',
           '    }',
           '  }',
-          /* NEW YEAR: the drifting field gathers into the year, in view
-             space, each particle on its own beat and with a curl, and
-             turns gold on the way. */
+          /* NEW YEAR: the grains bound for the year turn gold as they stream
+             in, so it can be seen coming. */
           '  vYear = 0.0; vTop = 0.0;',
           '#ifdef NEW_YEAR',
-          '  float beat = fract(aPhase * 17.3 + aShade * 5.1);',
-          '  vYear = smoothstep(0.0, 1.0, clamp((uYear - 0.45 * beat) / 0.55, 0.0, 1.0));',
-          '  if (vYear > 0.0) {',
-          /* Built flat at the origin, leaned as one solid, then seated. */
-          '    vec3 mid = seat(vec2(0.0, 0.03), 5.6);',
-          '    vec2 unit = uYearSize * 5.6 / vec2(projectionMatrix[0][0], projectionMatrix[1][1]);',
-          '    vec3 body = vec3(aYear.xy * unit, -aYear.z * 0.13 * unit.y);',
-          '    body.z += 0.035 * unit.y * sin(aYear.x * 2.4 - uTime * 1.3);',
-          '    float cy = cos(uLean.x), sy = sin(uLean.x), cx = cos(uLean.y), sx = sin(uLean.y);',
-          '    body = vec3(cy * body.x + sy * body.z, body.y, -sy * body.x + cy * body.z);',
-          '    body = vec3(body.x, cx * body.y - sx * body.z, sx * body.y + cx * body.z);',
-          '    vec3 spot = mid + body;',
+          '  vTop = aYear.y + 0.5;',
+          '  vYear = aYear.z * smoothstep(0.1, 0.6, tsp) * (1.0 - smoothstep(0.3, 1.0, rv));',
+          '  float stand = smoothstep(0.8, 1.0, tsp) * (1.0 - smoothstep(0.0, 0.4, rv));',
+          '  stir = 0.0;',
+          '  if (stand > 0.0) {',
           /* The pointer parts the grains and lifts them toward the eye. */
-          '    vStir = 0.0;',
           '    for (int w = 0; w < 4; w++) {',
-          '      vec2 off = spot.xy - seat(uWake[w].xy, 5.6).xy;',
-          '      float r = length(off) / (unit.y * 0.3);',
-          '      float pull = exp(-r * r * 1.6) * uWake[w].z * (0.5 + 0.8 * beat);',
-          '      vec2 out2 = off / max(length(off), 0.001);',
-          '      spot.xy += (out2 * 0.13 + vec2(-out2.y, out2.x) * 0.07) * unit.y * pull;',
-          '      spot.z += 0.16 * unit.y * pull * beat;',
-          '      vStir = max(vStir, pull);',
+          '      vec2 off = mv.xy - seat(uWake[w].xy, -mv.z).xy;',
+          '      float r = length(off) / (uWorldR * 0.2);',
+          '      float pull = exp(-r * r * 1.6) * uWake[w].z * (0.5 + 0.8 * beat) * stand;',
+          '      vec2 way = off / max(length(off), 0.001);',
+          '      mv.xy += (way * 0.09 + vec2(-way.y, way.x) * 0.05) * uWorldR * pull;',
+          '      mv.z += 0.1 * uWorldR * pull * beat;',
+          '      stir = max(stir, pull);',
           '    }',
-          /* A press: one ring runs out through the digits. */
-          '    vec2 hit = spot.xy - seat(uRipple.xy, 5.6).xy;',
-          '    float front = length(hit) - uRipple.z * 3.4;',
-          '    float ring = exp(-front * front * 14.0) * exp(-uRipple.z * 1.5);',
-          '    spot.xy += hit / max(length(hit), 0.001) * ring * 0.24 * (0.4 + beat);',
-          '    spot.z += ring * 0.5 * beat;',
-          '    vStir = max(vStir, ring);',
-          '    vTop = aYear.y + 0.5;',
-          '    float curl = sin(vYear * 3.14159);',
-          '    spot += vec3(sin(aPhase + vYear * 4.0), cos(aPhase * 1.3 + vYear * 4.0), 0.0) * 0.5 * curl;',
-          '    mv.xyz = mix(mv.xyz, spot, vYear);',
+          /* A press: one ring runs out over the sphere. */
+          '    vec2 hit = mv.xy - seat(uRipple.xy, -mv.z).xy;',
+          '    float front = length(hit) - uRipple.z * 2.4;',
+          '    float ring = exp(-front * front * 26.0) * exp(-uRipple.z * 1.6) * stand;',
+          '    mv.xy += hit / max(length(hit), 0.001) * ring * 0.13 * (0.4 + beat);',
+          '    stir = max(stir, ring);',
           '  }',
           '#endif',
           '  vLit = 0.42 + 0.75 * max(0.0, dot(normalize(normalMatrix * aNorm), normalize(vec3(-0.5, 0.7, 0.55))));',
@@ -1001,10 +1050,13 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           '  float glint = pow(max(0.0, sin(uTime * 1.1 + aPhase * 9.0)), 10.0);',
           /* A light passes along the digits, as it does over the logo. */
           '  float shine = exp(-pow((aYear.x + 0.35 * aYear.y - (mod(uTime, 5.5) * 1.3 - 3.0)) / 0.28, 2.0));',
-          '  float back = aYear.z;',
-          '  float ember = uYearGrain * (0.85 + 0.3 * beat) + 1.3 * glint * step(back, 0.0) + 0.5 * shine + 1.1 * vStir * beat;',
-          '  gl_PointSize = mix(gl_PointSize, ember * uPR, vYear);',
-          '  vFade = mix(vFade, uYearGlow * (1.05 + glint + 0.9 * shine + 0.8 * vStir) * mix(1.0, 0.34, smoothstep(0.0, 0.3, back)), vYear);',
+          '  float set = vYear * smoothstep(0.55, 1.0, tsp);',
+          '  float ember = uYearGrain * (0.85 + 0.3 * beat) + 1.2 * glint + 0.5 * shine + 1.1 * stir * beat;',
+          '  gl_PointSize = mix(gl_PointSize, ember * uPR, set);',
+          '  vFade = mix(vFade, 1.7 + 1.4 * glint + 1.2 * shine + stir, set);',
+          /* Behind the year the sphere steps back, its far side most. */
+          '  float face = normalize(normalMatrix * aNorm).z;',
+          '  vFade *= mix(1.0, mix(0.25, 0.7, smoothstep(-0.1, 0.3, face)), stand * (1.0 - aYear.z));',
           '#endif',
           '  vFade *= 1.0 - veil * 0.9;',
           '  vFade *= 1.0 - smoothstep(0.82, 1.0, hop) * 0.7;',
@@ -1020,7 +1072,7 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
           'varying float vShade; varying float vFade; varying float vForm; varying float vRest; varying float vEth; varying float vHalo; varying float vHop;',
           'void main(){',
           '  float d = length(gl_PointCoord - 0.5);',
-          '  float a = smoothstep(0.5, mix(0.10, 0.34, vRest), d) * vFade;',
+          '  float a = smoothstep(0.5, mix(mix(0.10, 0.34, vRest), 0.34, vYear), d) * vFade;',
           /* The v3 globe's land palette: pale teal dots, Ethiopia brighter.
              Flat like the reference — the globe reads by geography, not by
              a lit surface. The rest field stays the mark's pale white; the
@@ -1419,21 +1471,28 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
       this._renderer.setSize(w, h, false);
       this._camera.aspect = w / h;
       this._camera.updateProjectionMatrix();
-      if (this._yearAspect) {
-        /* The year spans the frame, but never stands taller than a third. */
-        var tall = Math.min(0.84 * 2 * (w / h) / this._yearAspect, 0.8);
-        this._pmat.uniforms.uYearSize.value.set(tall / (w / h), tall);
-        /* Where the greeting under the digits starts (see globals.css). */
-        if (this._evHost) this._evHost.style.setProperty('--year-foot',
-          Math.round(h / 2 * (0.97 + tall / 2)) + 'px');
-        /* Small digits pack the grains tighter, which would burn to white. */
-        this._pmat.uniforms.uYearGlow.value =
-          Math.min(0.95, Math.max(0.5, tall / 2 * h / 380));
-        this._pmat.uniforms.uYearGrain.value =
-          Math.min(2.2, Math.max(1.35, tall / 2 * h / 170));
-      }
       this._applySeat();
+      this._placeYear();
       if (this._static) this._renderOnce();
+    }
+
+    /* Where the digits end on screen, for the greeting under them (see
+       globals.css), and the grain that suits their size. */
+    _placeYear() {
+      if (!this._yearDrop || !this._evHost) return;
+      var w = this.clientWidth || 1, h = this.clientHeight || 1;
+      var c = this._group.position, r = this._worldR * 1.05, a = this._yearDrop;
+      this._camera.updateMatrixWorld();
+      var at = c.clone().project(this._camera);
+      var foot = c.clone();
+      foot.y -= Math.sin(a) * r;
+      foot.z += Math.cos(a) * r;
+      foot.project(this._camera);
+      var style = this._evHost.style;
+      style.setProperty('--year-x', Math.round((at.x + 1) / 2 * w) + 'px');
+      style.setProperty('--year-foot', Math.round((1 - foot.y) / 2 * h) + 'px');
+      this._pmat.uniforms.uYearGrain.value =
+        Math.min(2.2, Math.max(1.25, (at.y - foot.y) * h / 135));
     }
 
     _homeScreen() {
@@ -1538,13 +1597,13 @@ import { createIceMaterial, createWinterGlobe } from './winter-globe';
         }
 
         if (this._newYear) {
-          var gathered = yearAt(form);
-          this._pmat.uniforms.uYear.value = gathered;
+          var gathered = yearAt(form, g);
           if (gathered !== this._gathered) {
             this._gathered = gathered;
+            this._placeYear();
             this._evHost.style.setProperty('--hero-year', gathered.toFixed(3));
           }
-          this._touch.step(dt, this._elapsed);
+          this._touch.step(dt);
           this._newYear.update(dt, {
             reveal: g,
             leaving: this._scrollDriven ? this._hoP : 0,
