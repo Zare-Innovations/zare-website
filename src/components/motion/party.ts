@@ -171,10 +171,17 @@ function pop(popper: Popper) {
   }
 }
 
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** A small popper, from a point near the top of the page. */
+export function toss(from: { x: number; y: number }) {
+  if (!calm()) pop({ ...from, aim: 0.75, spread: 0.8, force: 700, count: 30 });
+}
+
 /** One popper from a point near the top of the page, then one from each foot of
  *  the screen; without a point, the feet alone, and twice. */
 export function party(from?: { x: number; y: number }) {
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (calm()) return;
   const small = window.innerWidth < 768;
   const feet = () => {
     const w = window.innerWidth;
